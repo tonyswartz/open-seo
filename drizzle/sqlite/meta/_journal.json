@@ -554,6 +554,13 @@
       "when": 1795118529545,
       "tag": "0078_every_app_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1795459053258,
+      "tag": "0079_user_distance_unit",
+      "breakpoints": true
     }
   ]
 }

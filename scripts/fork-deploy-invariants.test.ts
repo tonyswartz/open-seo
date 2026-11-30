@@ -92,6 +92,7 @@ const SHIPPED_SQLITE_MIGRATIONS = [
   "0076_stripe_projects_provider",
   "0077_project_embeds",
   "0078_every_app_transfers",
+  "0079_user_distance_unit",
 ];
 
 type Journal = { entries: { idx: number; when: number; tag: string }[] };
