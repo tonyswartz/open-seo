@@ -106,6 +106,7 @@ import {
   listReportsTool,
   saveReportTool,
 } from "@/server/mcp/tools/report-tools";
+import { getReportFormatTool } from "@/server/mcp/tools/get-report-format";
 import { setReportSharingTool } from "@/server/mcp/tools/report-sharing-tools";
 import {
   deleteReportTemplateTool,
@@ -354,6 +355,7 @@ export function registerOpenSeoTools(
   register(getAuditIssuesTool);
   register(getAuditPagesTool);
   register(getAuditLighthouseTool);
+  register(getReportFormatTool);
   register(saveReportTool);
   register(listReportsTool);
   register(getReportTool);

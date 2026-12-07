@@ -8,7 +8,7 @@ import {
 import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   isHostedServerAuthMode: vi.fn(),
   hasGoogleOAuthConfig: vi.fn(),
   getPerformance: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock("@/server/features/google/oauth-config", () => ({
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock(
@@ -47,7 +47,7 @@ const toolContext = makeToolContext();
 
 describe("local services MCP tools", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({ id: "project_1" });
+    mocks.getAccessibleProject.mockResolvedValue({ id: "project_1" });
     mocks.isHostedServerAuthMode.mockResolvedValue(true);
     mocks.hasGoogleOAuthConfig.mockResolvedValue(false);
   });

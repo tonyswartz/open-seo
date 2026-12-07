@@ -10,6 +10,11 @@ import { projects } from "./app.schema";
 
 const isoNow = sql`to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
+/**
+ * Fork: reached only through the provider-aware barrel (`src/db/schema.ts`),
+ * not `pg/schema.ts`, because no Postgres migration creates this table yet.
+ * @public
+ */
 export const googleIntegrationHealth = pgTable(
   "google_integration_health",
   {

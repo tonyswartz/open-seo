@@ -9,7 +9,7 @@ import { runRankTrackerTool } from "./run-rank-tracker";
 import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   createConfig: vi.fn(),
   getTracker: vi.fn(),
   addKeywords: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock("cloudflare:workers", () => ({
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock("@/server/features/rank-tracking/services/RankTrackingService", () => ({
@@ -58,7 +58,7 @@ const createdConfig = {
 
 describe("rank tracking management MCP tools", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({
+    mocks.getAccessibleProject.mockResolvedValue({
       id: projectId,
       domain: "openseo.so",
       locationCode: 2840,
