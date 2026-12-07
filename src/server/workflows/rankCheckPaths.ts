@@ -14,10 +14,12 @@ import { AppError } from "@/server/lib/errors";
 import type { RankTrackingConfig } from "@/types/schemas/rank-tracking";
 import { pgStep } from "@/server/workflows/pgStep";
 
-// Fork: exported for the validated path (rankCheckQueuedPath.ts).
+// Room for a credit hold and settle that each wait out an Autumn outage
+// (untilAutumnAnswers) around the provider call. Fork: exported for the
+// validated path (rankCheckQueuedPath.ts).
 export const SINGLE_ATTEMPT_STEP_CONFIG = {
   retries: { limit: 0, delay: "1 second" as const },
-  timeout: "2 minutes" as const,
+  timeout: "5 minutes" as const,
 };
 
 // Fork: how long checkBatchLive waits before each further attempt at a live
@@ -28,7 +30,8 @@ const LIVE_RETRY_BACKOFFS_MS = [5_000, 10_000];
 // are metered), but it can now run three rounds of them. Each round is capped
 // by the client's 60s request timeout, so the worst case is 3 x 60s plus 15s
 // of backoff. Past its timeout a step throws and the run skips every batch
-// after it, so these steps get room SINGLE_ATTEMPT_STEP_CONFIG does not give.
+// after it, so these steps need the full 5 minutes (SINGLE_ATTEMPT_STEP_CONFIG
+// now gives the same since upstream raised it).
 export const LIVE_BATCH_STEP_CONFIG = {
   retries: { limit: 0, delay: "1 second" as const },
   timeout: "5 minutes" as const,
@@ -252,10 +255,9 @@ const TASK_GETS_PER_COLLECT = 500;
 // it. Below 50 tasks the share rounds to none.
 const STRAGGLER_SHARE = 0.02;
 
-// Collect steps may issue hundreds of task_get calls, so they get more room
-// than SINGLE_ATTEMPT_STEP_CONFIG's 2-minute timeout. Unlike the metered
-// steps, retrying is safe and free: task_get isn't charged and snapshot
-// writes are idempotent.
+// Collect steps may issue hundreds of task_get calls, so they get 5 minutes
+// too. Unlike the metered steps, retrying is safe and free: task_get isn't
+// charged and snapshot writes are idempotent.
 export const COLLECT_STEP_CONFIG = {
   retries: { limit: 2, delay: "10 seconds" as const },
   timeout: "5 minutes" as const,

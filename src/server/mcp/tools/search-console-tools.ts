@@ -17,6 +17,7 @@ import { getGoogleAccessMode } from "@/server/features/google/googleAccess";
 import { hasGoogleOAuthConfig } from "@/server/features/google/oauth-config";
 import { GscService } from "@/server/features/gsc/services/GscService";
 import {
+  GSC_API_MAX_ROW_LIMIT,
   GSC_DATE_RANGES,
   GSC_DEFAULT_ROW_LIMIT,
   GSC_DIMENSIONS,
@@ -175,12 +176,16 @@ const filterSchema = z.object({
   expression: z.string().min(1),
 });
 
+// Most rejections of this field are its shape (a bare string, an empty or long
+// list), so the message spells out the shape and the values in one go.
+const GSC_DIMENSIONS_ERROR = `Expected a list of 1 to 4 of ${GSC_DIMENSIONS.join(", ")}, e.g. ["query", "page"].`;
+
 const perfInputSchema = {
   projectId: projectIdSchema,
   dimensions: z
-    .array(z.enum(GSC_DIMENSIONS))
-    .min(1)
-    .max(4)
+    .array(z.enum(GSC_DIMENSIONS), { error: GSC_DIMENSIONS_ERROR })
+    .min(1, { error: GSC_DIMENSIONS_ERROR })
+    .max(4, { error: GSC_DIMENSIONS_ERROR })
     .optional()
     .describe(
       "Group rows by these dimensions. Default ['query']. Use ['page'] for top pages, ['query','page'] to map queries to pages / spot cannibalization, ['date'] for a time series, ['brandedClassification'] for Google's branded vs non-branded split.",
@@ -253,7 +258,7 @@ export const getSearchConsolePerformanceTool = {
   config: {
     title: "Get Google Search Console performance",
     description:
-      "Get Google Search Console performance for the project's connected property: clicks, impressions, CTR, and average position by query, page, country, device, date, or brandedClassification. This is first-party data: use it for what already ranks, near-ranking queries, and pages with real demand. Use minPosition, maxPosition, and minImpressions instead of fetching everything: Google can't filter by position, so they are applied server-side over the top 1000 rows by clicks. ctr is a 0-1 fraction; position is a 1-based average, omitted for type 'discover' or 'googleNews' because Google does not report it there. Dates are Pacific Time, and the last ~3 days may be incomplete. Google's branded classification starts on 2026-02-21 and covers only top-level properties with enough traffic; for other properties it returns no rows. Reads only the project's connected Search Console property. Uses no credits. For a page's index status, use inspect_urls.",
+      "Get Google Search Console performance for the project's connected property: clicks, impressions, CTR, and average position by query, page, country, device, date, or brandedClassification. This is first-party data: use it for what already ranks, near-ranking queries, and pages with real demand. Use minPosition, maxPosition, and minImpressions instead of fetching everything: Google can't filter by position, so they are applied server-side over the top 25,000 rows by clicks. ctr is a 0-1 fraction; position is a 1-based average, omitted for type 'discover' or 'googleNews' because Google does not report it there. Dates are Pacific Time, and the last ~3 days may be incomplete. Google's branded classification starts on 2026-02-21 and covers only top-level properties with enough traffic; for other properties it returns no rows. Reads only the project's connected Search Console property. Uses no credits. For a page's index status, use inspect_urls.",
     inputSchema: perfInputSchema,
     outputSchema: searchConsoleSchema,
     annotations: {
@@ -330,9 +335,10 @@ export const getSearchConsolePerformanceTool = {
     try {
       const requestedLimit = args.rowLimit ?? GSC_DEFAULT_ROW_LIMIT;
       const metricFilter = pickMetricFilter(args);
-      // Google can't filter by position or impressions, so with a metric filter
-      // we fetch the full window and filter here; fetched == returned otherwise.
-      const fetchLimit = metricFilter ? GSC_MAX_ROW_LIMIT : requestedLimit;
+      // Google can't filter by position or impressions and sorts by clicks, so
+      // with a metric filter we fetch its largest page (where the low-click
+      // matches live) and filter here; fetched == returned otherwise.
+      const fetchLimit = metricFilter ? GSC_API_MAX_ROW_LIMIT : requestedLimit;
       const result = await GscService.getPerformance({
         projectId: args.projectId,
         dimensions: args.dimensions,

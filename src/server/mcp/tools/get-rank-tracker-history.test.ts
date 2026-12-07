@@ -3,7 +3,7 @@ import { getRankTrackerHistoryTool } from "./get-rank-tracker-history";
 import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   getKeywordHistory: vi.fn(),
   getConfigTrend: vi.fn(),
   getPositionMatrix: vi.fn(),
@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("cloudflare:workers", () => ({ env: {} }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock("@/server/features/rank-tracking/services/RankTrackingService", () => ({
@@ -31,7 +31,7 @@ const config = { id: trackerId, domain: "tonyswartzlaw.com" };
 
 describe("get_rank_tracker_history", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({
+    mocks.getAccessibleProject.mockResolvedValue({
       id: projectId,
       domain: "tonyswartzlaw.com",
     });

@@ -3,7 +3,7 @@ import { getSeoHistoryTool, recordSeoHistoryTool } from "./seo-history-tools";
 import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   record: vi.fn(),
   list: vi.fn(),
 }));
@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("cloudflare:workers", () => ({ env: {} }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock("@/server/features/seo-history/services/SeoHistoryService", () => ({
@@ -26,7 +26,7 @@ const toolContext = makeToolContext();
 
 describe("seo history MCP tools", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({
+    mocks.getAccessibleProject.mockResolvedValue({
       id: projectId,
       domain: "tonyswartzlaw.com",
     });
