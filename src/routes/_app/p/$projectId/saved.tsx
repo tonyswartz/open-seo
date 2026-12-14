@@ -38,6 +38,7 @@ import {
   filterValuesToSearch,
   normalizeFilterValues,
 } from "@/client/lib/filterSearchParams";
+import { useMoney } from "@/client/lib/useMoney";
 import { captureClientEvent } from "@/client/lib/posthog";
 import {
   exportSavedKeywords,
@@ -51,6 +52,8 @@ import {
   type SavedKeywordsSearch,
 } from "@/types/schemas/keywords";
 import { pageHead } from "@/client/lib/pageHead";
+import { currencyQueryOptions } from "@/client/features/settings/currencyQueries";
+import { queryClient as appQueryClient } from "@/client/tanstack-db/queryClient";
 
 export const Route = createFileRoute("/_app/p/$projectId/saved")({
   head: () => pageHead("Saved Keywords"),
@@ -68,6 +71,8 @@ export const Route = createFileRoute("/_app/p/$projectId/saved")({
       }),
     ],
   },
+  // CPC shows in the user's currency (see useMoney).
+  loader: () => appQueryClient.ensureQueryData(currencyQueryOptions()),
   component: SavedKeywordsPage,
 });
 
@@ -109,9 +114,10 @@ function SavedKeywordsPage() {
       ),
     [include, exclude, minVol, maxVol, minCpc, maxCpc, minKd, maxKd],
   );
+  const money = useMoney();
   const appliedFilters = useMemo(
-    () => compileSavedKeywordsFilters(filterValues),
-    [filterValues],
+    () => compileSavedKeywordsFilters(filterValues, money),
+    [filterValues, money],
   );
   const filtered =
     selectedTagIds.length > 0 || activeGroups(filterValues).length > 0;
@@ -181,6 +187,10 @@ function SavedKeywordsPage() {
   const total = filtered
     ? (totalQuery.data?.totalCount ?? null)
     : (data?.totalCount ?? null);
+  // The count failed, not still loading: the page shows the error instead.
+  const totalFailed = filtered
+    ? totalQuery.isError && !totalQuery.data
+    : savedKeywordsQuery.isError && !data;
   const selectedRows = rows.filter((row) => selected.has(row.id));
   const selectedIds = selectedRows.map((row) => row.id);
 
@@ -269,7 +279,9 @@ function SavedKeywordsPage() {
             title="Saved Keywords"
             description="Keywords you saved from research or imported. Tag them into lists, then export the ones you’ll work on."
             actions={
-              total ? (
+              // Shown while the count loads, so phones don't push the panel
+              // down when it arrives; an empty project has its own actions.
+              total !== 0 && !totalFailed ? (
                 <SavedKeywordsHeadActions
                   total={total}
                   refreshing={refreshMetricsMutation.isPending}

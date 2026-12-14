@@ -1,4 +1,4 @@
-/* eslint-disable max-lines -- fork: rankCheckBatch, the validated path's live fallback, on top of upstream's client */
+/* eslint-disable max-lines -- one metered entry per billable DataForSEO call, kept in one place so every charge passes the same seam; fork adds rankCheckBatch, the validated path's live fallback */
 import type { CreditFeature } from "@/shared/billing-credit-features";
 import { creditsForProviderUsd } from "@/shared/billing";
 import {
@@ -45,6 +45,7 @@ import {
 import {
   fetchLocalSerp,
   fetchRankCheckSerp,
+  postGoogleJobsTask,
   postLocalSerpTasks,
   postSerpTask,
   type SerpTaskQuery,
@@ -235,6 +236,14 @@ export function createDataforseoClient(customer: BillingCustomerContext) {
           ),
           "keyword_research",
         ),
+      // Posts one Google Jobs search; DataForSEO bills task_post, collection
+      // is free.
+      googleJobsTaskPost: meter(
+        customer,
+        postGoogleJobsTask,
+        dataforseoPricing.serp.googleJobsTaskPost,
+        "keyword_research",
+      ),
       // Fork: the validated path's live fallback, one credit hold and settle
       // per batch (see meterDataforseoCalls). Resolves per call, in order.
       rankCheckBatch: (inputs: Parameters<typeof fetchRankCheckSerp>[0][]) =>
