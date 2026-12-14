@@ -95,6 +95,10 @@ const SHIPPED_SQLITE_MIGRATIONS = [
   "0079_user_distance_unit",
   "0080_member_projects",
   "0081_report_skills_outdated",
+  "0082_user_currency",
+  "0083_seo_wrapped_seen",
+  "0084_weekly_report",
+  "0085_lucky_scarlet_witch",
 ];
 
 type Journal = { entries: { idx: number; when: number; tag: string }[] };

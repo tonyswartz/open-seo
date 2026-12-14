@@ -22,6 +22,7 @@ import {
   user as authUser,
   userSignupCampaigns,
 } from "@/db/schema";
+import type { Currency } from "@/shared/currency";
 import type { DistanceUnit } from "@/shared/distance-unit";
 
 type DelegatedOrganizationInput = {
@@ -346,6 +347,39 @@ async function setProductUpdatesOptIn(
     .where(eq(authUser.id, userId));
 }
 
+/** Syncs a Loops unsubscribe, hard bounce or spam report back to the user row.
+ *  Matches by Loops' userId when present, falling back to email for contacts
+ *  created before userId sync. */
+async function optOutProductUpdatesByContact(input: {
+  userId?: string;
+  email?: string;
+  changedAt: Date;
+}) {
+  const userId = input.userId?.trim();
+  if (userId) {
+    const updated = await db
+      .update(authUser)
+      .set({
+        productUpdatesOptIn: false,
+        productUpdatesChangedAt: input.changedAt,
+      })
+      .where(eq(authUser.id, userId))
+      .returning({ id: authUser.id });
+    if (updated.length > 0) return updated.length;
+  }
+  const email = input.email?.trim().toLowerCase();
+  if (!email) return 0;
+  const updated = await db
+    .update(authUser)
+    .set({
+      productUpdatesOptIn: false,
+      productUpdatesChangedAt: input.changedAt,
+    })
+    .where(eq(sql`lower(${authUser.email})`, email))
+    .returning({ id: authUser.id });
+  return updated.length;
+}
+
 async function getDistanceUnit(userId: string) {
   const [row] = await db
     .select({ distanceUnit: authUser.distanceUnit })
@@ -362,6 +396,19 @@ async function setDistanceUnit(userId: string, unit: DistanceUnit) {
     .where(eq(authUser.id, userId));
 }
 
+async function getCurrency(userId: string) {
+  const [row] = await db
+    .select({ currency: authUser.currency })
+    .from(authUser)
+    .where(eq(authUser.id, userId))
+    .limit(1);
+  return row?.currency ?? null;
+}
+
+async function setCurrency(userId: string, currency: Currency) {
+  await db.update(authUser).set({ currency }).where(eq(authUser.id, userId));
+}
+
 export const AuthRepository = {
   upsertDelegatedOrganization,
   findFirstOrganizationIdForUser,
@@ -375,8 +422,11 @@ export const AuthRepository = {
   setLastActiveOrganization,
   setTermsAcceptance,
   setProductUpdatesOptIn,
+  optOutProductUpdatesByContact,
   getDistanceUnit,
   setDistanceUnit,
+  getCurrency,
+  setCurrency,
   getHostedUser,
   getHostedUserNames,
   getOrganizationOwner,

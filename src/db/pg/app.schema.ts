@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   primaryKey,
 } from "drizzle-orm/pg-core";
+import { WeeklyReportSendStatus } from "@/shared/weekly-report";
 import { invitation, member, organization, user } from "./better-auth-schema";
 
 // Timestamps are stored as *text* (same column shape as the SQLite schema).
@@ -48,6 +49,9 @@ export const userOnboardingAnswers = pgTable(
     // Console" nudge shown to people who finished onboarding before the GSC
     // step existed. Null = never shown/dismissed.
     gscNudgeDismissedAt: timestampColumn("gsc_nudge_dismissed_at"),
+    // Set the first time SEO Wrapped opens for this user, from the one-time
+    // popup or its page, so the popup never shows again on any project.
+    seoWrappedSeenAt: timestampColumn("seo_wrapped_seen_at"),
     createdAt: timestampColumn("created_at").notNull().default(isoNow),
     updatedAt: timestampColumn("updated_at").notNull().default(isoNow),
   },
@@ -128,6 +132,31 @@ export const accountDeletionRequests = pgTable(
   (table) => [
     index("account_deletion_requests_delete_after_idx").on(table.deleteAfter),
   ],
+);
+
+// One row per user per week the weekly report cron handled them, claimed
+// before any work so overlapping ticks never send twice. week_start is the
+// Monday (UTC) of the send, YYYY-MM-DD.
+export const weeklyReportSends = pgTable(
+  "weekly_report_sends",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    weekStart: text("week_start").notNull(),
+    // The project the report was about; null until one is chosen.
+    projectId: text("project_id"),
+    status: text("status", {
+      enum: [
+        WeeklyReportSendStatus.Sending,
+        WeeklyReportSendStatus.Sent,
+        WeeklyReportSendStatus.Skipped,
+        WeeklyReportSendStatus.Failed,
+      ],
+    }).notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.weekStart] })],
 );
 
 // Projects for keyword research

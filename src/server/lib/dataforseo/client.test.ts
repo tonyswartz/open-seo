@@ -91,6 +91,7 @@ vi.mock("@/server/lib/dataforseo/serp", () => ({
   // Fork: the validated path's live fallback (rankCheckBatch).
   fetchRankCheckSerp: vi.fn(),
   postSerpTask: vi.fn(),
+  postGoogleJobsTask: vi.fn(),
   postRankCheckTasks: vi.fn(),
   fetchLocalSerp: vi.fn(),
   postLocalSerpTasks: vi.fn(),

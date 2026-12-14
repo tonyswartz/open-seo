@@ -575,6 +575,34 @@
       "when": 1796420096657,
       "tag": "0081_report_skills_outdated",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "6",
+      "when": 1796659215632,
+      "tag": "0082_user_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "6",
+      "when": 1796674454397,
+      "tag": "0083_seo_wrapped_seen",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "6",
+      "when": 1796768975052,
+      "tag": "0084_weekly_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "6",
+      "when": 1796842050047,
+      "tag": "0085_lucky_scarlet_witch",
+      "breakpoints": true
     }
   ]
 }
