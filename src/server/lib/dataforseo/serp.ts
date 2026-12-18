@@ -33,27 +33,6 @@ export function clampSerpDepth(depth: number): number {
   return Math.min(100, Math.max(10, depth));
 }
 
-/**
- * Stop crawling SERP pages once the target domain is found — DataForSEO only
- * bills the pages crawled, so a page-1 ranking at depth 20 costs one page
- * instead of two. Matching is restricted to organic results and uses
- * with_subdomains, mirroring buildRankCheckResult exactly: without
- * find_targets_in, a sitelink or PAA mention could stop the crawl before the
- * domain's organic listing and record a false "not ranking". DataForSEO cannot
- * match a listing behind a Google goto link, so that crawl runs on; it costs
- * the extra pages but still finds the listing. Fork: upstream dropped this
- * with its read loop (#1195); validated runs keep it on their own posts and
- * live fallback, where it cuts the cost of a page-1 ranking.
- */
-function stopCrawlOnTarget(targetDomain: string) {
-  return {
-    stop_crawl_on_match: [
-      { match_value: targetDomain, match_type: "with_subdomains" },
-    ],
-    find_targets_in: ["organic"],
-  };
-}
-
 const GOOGLE_GOTO_TIMEOUT_MS = 5_000;
 
 const isOnDomain = (host: string, target: string) =>
@@ -273,7 +252,6 @@ export async function fetchRankCheckSerp(input: {
         device: input.device,
         os: input.device === "desktop" ? "windows" : "android",
         depth,
-        ...stopCrawlOnTarget(input.targetDomain),
       },
     ],
   );
@@ -316,8 +294,6 @@ export async function postRankCheckTasks(input: {
   languageCode: string;
   locationName?: string;
   depth: number;
-  /** Fork: validated runs stop each crawl at the target (stopCrawlOnTarget). */
-  targetDomain?: string;
 }): Promise<DataforseoApiResponse<PostedRankCheckTask[]>> {
   if (input.tasks.length === 0 || input.tasks.length > MAX_TASKS_PER_POST) {
     throw new AppError(
@@ -340,7 +316,6 @@ export async function postRankCheckTasks(input: {
       device: task.device,
       os: task.device === "desktop" ? "windows" : "android",
       depth,
-      ...(input.targetDomain ? stopCrawlOnTarget(input.targetDomain) : {}),
       // DataForSEO checks the page against Google's plain web results and
       // swaps in those results when Google served a poisoned page. Costs one
       // more standard-queue page per task, poisoned or not.
