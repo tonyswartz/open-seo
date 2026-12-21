@@ -116,7 +116,10 @@ export const getRankTrackerHistoryTool = {
             args.projectId,
             `/p/${args.projectId}/rank-tracking/${args.trackerId}`,
           ),
-          structuredContent: { view: "keyword" as const, rows: [] },
+          structuredContent: {
+            view: "keyword" as const,
+            rows: [] satisfies Record<string, unknown>[],
+          },
         });
       }
       const { config, rows } = await RankTrackingService.getKeywordHistory(

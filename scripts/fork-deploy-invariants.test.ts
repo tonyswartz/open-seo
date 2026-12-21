@@ -99,6 +99,10 @@ const SHIPPED_SQLITE_MIGRATIONS = [
   "0083_seo_wrapped_seen",
   "0084_weekly_report",
   "0085_lucky_scarlet_witch",
+  "0086_bitter_bill_hollister",
+  "0087_analytics_providers",
+  "0088_rapid_namora",
+  "0089_project_context_author",
 ];
 
 type Journal = { entries: { idx: number; when: number; tag: string }[] };

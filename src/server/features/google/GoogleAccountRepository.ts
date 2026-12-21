@@ -14,7 +14,12 @@ import {
 } from "drizzle-orm";
 import { db } from "@/db";
 import { runBatch } from "@/db/runBatch";
-import { account, ga4Connections, gscConnections } from "@/db/schema";
+import {
+  account,
+  ga4Connections,
+  gscConnections,
+  analyticsKeyConnections,
+} from "@/db/schema";
 import { GA4_OAUTH_PROVIDER_ID } from "@/shared/ga4";
 import { GSC_OAUTH_PROVIDER_ID } from "@/shared/gsc";
 
@@ -72,7 +77,7 @@ async function remove(input: AccountInput) {
         and(
           grant,
           notExists(
-            db.select({ id: connections.id }).from(connections).where(usage),
+            tx.select({ id: connections.id }).from(connections).where(usage),
           ),
         ),
       ),
@@ -194,6 +199,15 @@ async function removeMemberConnections(userId: string, organizationId: string) {
         and(
           eq(ga4Connections.organizationId, organizationId),
           eq(ga4Connections.connectedByUserId, userId),
+        ),
+      ),
+    // An API-key analytics connection (PostHog) reads with the member's own key.
+    tx
+      .delete(analyticsKeyConnections)
+      .where(
+        and(
+          eq(analyticsKeyConnections.organizationId, organizationId),
+          eq(analyticsKeyConnections.connectedByUserId, userId),
         ),
       ),
   ]);

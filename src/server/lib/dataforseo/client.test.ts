@@ -95,7 +95,7 @@ vi.mock("@/server/lib/dataforseo/serp", () => ({
   postRankCheckTasks: vi.fn(),
   fetchLocalSerp: vi.fn(),
   postLocalSerpTasks: vi.fn(),
-  clampSerpDepth: (depth: number) => depth,
+  postLocalRankCheckTasks: vi.fn(),
   SERP_ANALYSIS_DEPTH: 20,
 }));
 vi.mock("@/server/lib/dataforseo/business", () => ({
@@ -122,11 +122,8 @@ vi.mock("@/server/lib/dataforseo/lighthouse", () => ({
 }));
 vi.mock("@/server/lib/dataforseo/ai", () => ({
   fetchLlmMentionsSearch: vi.fn(),
-  fetchLlmAggregatedMetrics: vi.fn(),
-  fetchLlmTopPages: vi.fn(),
-  fetchLlmCrossAggregatedMetrics: vi.fn(),
   fetchLlmResponse: vi.fn(),
-  resolveLlmMentionsLimit: (limit?: number) => limit ?? 100,
+  LLM_MENTIONS_LIMIT: 100,
   LLM_RESPONSE_WEB_SEARCH_DEFAULT: true,
 }));
 

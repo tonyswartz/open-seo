@@ -1,4 +1,4 @@
-/* eslint-disable max-lines -- fork validated-run cases beside upstream's workflow cases */
+/* eslint-disable max-lines -- tests for RankCheckWorkflow.ts: credit gates, retries, goto URLs, Cloro hold settlement, and the fork's validated runs */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowStep } from "cloudflare:workers";
 import { AUTUMN_SEO_DATA_BALANCE_FEATURE_ID } from "@/shared/billing";
@@ -7,6 +7,7 @@ import {
   rankCheckUnsupportedLocationError,
 } from "@/shared/rank-tracking";
 import { RankCheckWorkflow } from "./RankCheckWorkflow";
+import type { CheckContext } from "@/server/workflows/rankCheckPaths";
 
 const mocks = vi.hoisted(() => ({
   getConfigById: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   runQueuedCheck: vi.fn(),
   runValidatedCheck: vi.fn(),
   retryRankChecks: vi.fn(),
+  settleCloroHold: vi.fn(),
   failRunIfActive: vi.fn(),
   captureServerEvent: vi.fn(),
   isHostedServerAuthMode: vi.fn(),
@@ -53,6 +55,10 @@ vi.mock("@/server/workflows/rankCheckQueuedPath", () => ({
 vi.mock("@/server/workflows/rankCheckRetries", () => ({
   READ_WINDOW_MS: 0,
   retryRankChecks: mocks.retryRankChecks,
+}));
+vi.mock("@/server/lib/cloro/metered", () => ({
+  postCloroRankCheckTasksOnHold: vi.fn(),
+  settleCloroHold: mocks.settleCloroHold,
 }));
 vi.mock("@/server/workflows/pgStep", () => ({
   // Like the engine, run() gets a rebuilt Error, never the thrown object.
@@ -87,6 +93,8 @@ vi.mock("@/server/billing/autumn", () => ({
 }));
 vi.mock("@/server/lib/runtime-env", () => ({
   isHostedServerAuthMode: mocks.isHostedServerAuthMode,
+  getOptionalEnvValue: vi.fn(async () => undefined),
+  getWorkersEnv: vi.fn(async () => null),
 }));
 vi.mock("@/server/email/onboarding-drip", () => ({
   sendCreditsExhaustedEvent: mocks.sendCreditsExhaustedEvent,
@@ -145,6 +153,8 @@ function runWorkflow(
 
 beforeEach(() => {
   mocks.runQueuedCheck.mockResolvedValue({ stragglers: [], timedOut: false });
+  mocks.retryRankChecks.mockResolvedValue(undefined);
+  mocks.settleCloroHold.mockResolvedValue(undefined);
 });
 
 describe("rank check workflow credit ceiling", () => {
@@ -494,6 +504,59 @@ describe("rank check goto URLs", () => {
     expect(mocks.updateRun).toHaveBeenCalledWith(
       "run_1",
       expect.objectContaining({ status: "completed", errorMessage: null }),
+    );
+  });
+
+  it("settles all open Cloro holds including retry holds and straggler costs even if retries throw", async () => {
+    const hold1 = {
+      hold: {
+        lockId: "lock_1",
+        featureId: "usage_credits" as const,
+        estimatedCredits: 2,
+        callIndexes: [0],
+      },
+      path: ["cloro", "v1", "async", "task", "batch"],
+      creditFeature: "rank_tracking" as const,
+    };
+    const hold2 = {
+      hold: {
+        lockId: "lock_2",
+        featureId: "usage_credits" as const,
+        estimatedCredits: 2,
+        callIndexes: [0],
+      },
+      path: ["cloro", "v1", "async", "task", "batch"],
+      creditFeature: "rank_tracking" as const,
+    };
+    mocks.getSnapshotsForRun.mockResolvedValue([]);
+    mocks.runQueuedCheck.mockImplementation(
+      async (_step: unknown, ctx: CheckContext) => {
+        ctx.cloroLedger?.openHolds.push(hold1);
+        return { stragglers: [], timedOut: false };
+      },
+    );
+    mocks.retryRankChecks.mockImplementation(
+      async (_step: unknown, ctx: CheckContext) => {
+        ctx.cloroLedger?.openHolds.push(hold2);
+        if (ctx.cloroLedger) {
+          ctx.cloroLedger.chargedByHold.lock_1 = 0.0012;
+          ctx.cloroLedger.chargedByHold.lock_2 = 0.0024;
+        }
+        throw new Error("save failed");
+      },
+    );
+
+    await runWorkflow({});
+
+    expect(mocks.settleCloroHold).toHaveBeenCalledWith(
+      billingCustomer,
+      hold1,
+      [0.0012],
+    );
+    expect(mocks.settleCloroHold).toHaveBeenCalledWith(
+      billingCustomer,
+      hold2,
+      [0.0024],
     );
   });
 });

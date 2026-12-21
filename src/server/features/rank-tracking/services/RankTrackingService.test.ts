@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getConfigByProjectDomainMarket: vi.fn(),
   getConfigById: vi.fn(),
   getConfigsForProject: vi.fn(),
+  getConfigIdsWithActiveRun: vi.fn(),
   createConfig: vi.fn(),
   updateConfig: vi.fn(),
   getActiveRunForConfig: vi.fn(),
@@ -286,6 +287,10 @@ describe("RankTrackingService.deleteTracker", () => {
 });
 
 describe("RankTrackingService.getConfigs", () => {
+  beforeEach(() => {
+    mocks.getConfigIdsWithActiveRun.mockResolvedValue(new Set());
+  });
+
   it("lists the project's own site first, however its website was entered", async () => {
     mocks.getConfigsForProject.mockResolvedValue([
       { id: "competitor", domain: "rival.com" },
