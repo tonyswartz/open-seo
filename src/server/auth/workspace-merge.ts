@@ -8,6 +8,7 @@ import { AppError } from "@/server/lib/errors";
 import {
   ga4Connections,
   googleAdsConnections,
+  analyticsKeyConnections,
   gscConnections,
   organization,
   organizationActivationState,
@@ -142,6 +143,10 @@ async function mergeLegacyWorkspaces() {
       .update(googleAdsConnections)
       .set(repointToShared)
       .where(inArray(googleAdsConnections.organizationId, legacyIds)),
+    tx
+      .update(analyticsKeyConnections)
+      .set(repointToShared)
+      .where(inArray(analyticsKeyConnections.organizationId, legacyIds)),
     ...(activationRows.length > 0
       ? [
           tx

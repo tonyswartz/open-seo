@@ -16,6 +16,7 @@ vi.mock("./DashboardSetupAction", () => ({
 const fresh: DashboardActivation = {
   domain: null,
   ga4: { connected: false, propertyDisplayName: null, cardDismissedAt: null },
+  analytics: { provider: null, cardDismissedAt: null },
   gsc: { connected: false, siteUrl: null },
   googleAds: { connected: false, customerDescriptiveName: null },
   mcp: { authorizedAt: null, firstToolCallAt: null, cardDismissed: false },

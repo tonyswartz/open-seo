@@ -1,4 +1,5 @@
 /* eslint-disable max-lines -- one metered entry per billable DataForSEO call, kept in one place so every charge passes the same seam; fork adds rankCheckBatch, the validated path's live fallback */
+import { timeSearch } from "@/server/lib/searchTiming";
 import type { CreditFeature } from "@/shared/billing-credit-features";
 import { creditsForProviderUsd } from "@/shared/billing";
 import {
@@ -46,6 +47,7 @@ import {
   fetchLocalSerp,
   fetchRankCheckSerp,
   postGoogleJobsTask,
+  postLocalRankCheckTasks,
   postLocalSerpTasks,
   postSerpTask,
   type SerpTaskQuery,
@@ -54,11 +56,8 @@ import {
 import { fetchLighthouseResult } from "@/server/lib/dataforseo/lighthouse";
 import { resolveGotoUrls } from "@/server/lib/dataforseo/appendix";
 import {
-  fetchLlmAggregatedMetrics,
-  fetchLlmCrossAggregatedMetrics,
   fetchLlmMentionsSearch,
   fetchLlmResponse,
-  fetchLlmTopPages,
 } from "@/server/lib/dataforseo/ai";
 import { fetchAiTrackingLiveAnswer } from "@/server/lib/dataforseo/ai-tracking";
 import {
@@ -297,6 +296,14 @@ export function createDataforseoClient(customer: BillingCustomerContext) {
         dataforseoPricing.serp.localTaskPost,
         "local_seo",
       ),
+      // Standard-queue Maps tasks for scheduled local rank checks (up to 100
+      // per batch; billed at task_post, collection is free).
+      localRankCheckTaskPost: meter(
+        customer,
+        postLocalRankCheckTasks,
+        dataforseoPricing.serp.localRankCheckTaskPost,
+        "local_seo",
+      ),
     },
     labs: {
       // Callers (e.g. the keyword-metrics MCP tool) can attribute the spend to
@@ -328,24 +335,6 @@ export function createDataforseoClient(customer: BillingCustomerContext) {
         customer,
         fetchLlmMentionsSearch,
         dataforseoPricing.aiSearch.mentionsSearch,
-        "ai_citations",
-      ),
-      aggregatedMetrics: meter(
-        customer,
-        fetchLlmAggregatedMetrics,
-        dataforseoPricing.aiSearch.aggregatedMetrics,
-        "ai_citations",
-      ),
-      topPages: meter(
-        customer,
-        fetchLlmTopPages,
-        dataforseoPricing.aiSearch.topPages,
-        "ai_citations",
-      ),
-      crossAggregatedMetrics: meter(
-        customer,
-        fetchLlmCrossAggregatedMetrics,
-        dataforseoPricing.aiSearch.crossAggregatedMetrics,
         "ai_citations",
       ),
       llmResponse: meter(
@@ -415,13 +404,19 @@ async function meterDataforseoCalls<T>(
     );
   }
 
-  const billingCustomer = await getOrCreateOrganizationCustomer(customer);
-  const { holds, refusedCalls } = await reserveUsageCredits({
-    customer,
-    customerId: billingCustomer.id,
-    callCredits,
+  const { holds, refusedCalls } = await timeSearch(
+    "credits",
     creditFeature,
-  });
+    async () => {
+      const billingCustomer = await getOrCreateOrganizationCustomer(customer);
+      return reserveUsageCredits({
+        customer,
+        customerId: billingCustomer.id,
+        callCredits,
+        creditFeature,
+      });
+    },
+  );
 
   const billed: Array<DataforseoApiCallCost | null> = executes.map(() => null);
   return settleAfterCalls(
