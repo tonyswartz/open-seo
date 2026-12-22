@@ -243,6 +243,20 @@ function offHistory(
   return null;
 }
 
+/**
+ * What a failed history check compared the reading with. A held reading is
+ * never stored, so the log line is the only record of why it was held.
+ */
+function comparedWith(
+  check: "position" | "composition",
+  result: RankCheckResult,
+  baseline: PairBaseline | undefined,
+): string {
+  return check === "position"
+    ? `typical=${baseline?.typicalPosition} usual_url=${baseline?.usualUrl}`
+    : `usual_sites=${baseline?.usualSites?.join(",")} page_sites=${result.topDomains.join(",")}`;
+}
+
 type PageVerdict = "localized" | "dropped" | "unread";
 
 async function readPageVerdict(taskId: string): Promise<PageVerdict> {
@@ -285,14 +299,15 @@ export async function validateCollected(
         dropped.push(task);
         return;
       }
+      const baseline = baselines.get(pairKey(task));
       const failedCheck =
         outcome === "localized"
-          ? offHistory(result, baselines.get(pairKey(task)), task.lastOff)
+          ? offHistory(result, baseline, task.lastOff)
           : null;
       if (failedCheck !== null) {
         historySuspect++;
         console.warn(
-          `[rank-check] ${ctx.runId} task ${task.taskId} reading is off the pair's recent history (${failedCheck}, attempt ${task.attempt}) keyword="${task.keyword}" device=${task.device} position=${result.position} url=${result.url}`,
+          `[rank-check] ${ctx.runId} task ${task.taskId} reading is off the pair's recent history (${failedCheck}, attempt ${task.attempt}) keyword="${task.keyword}" device=${task.device} position=${result.position} url=${result.url} ${comparedWith(failedCheck, result, baseline)}`,
         );
         dropped.push(
           result.position === null

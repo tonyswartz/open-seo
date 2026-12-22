@@ -44,6 +44,7 @@ import {
   estimateRankCheckCredits,
   RANK_CHECK_DELAYED_ERROR,
   rankCheckCostApprovalError,
+  rankCheckNothingQueuedError,
   VALIDATED_CRAWLS_PER_PAIR,
 } from "@/shared/rank-tracking";
 import { failRunOnUnsupportedLocation } from "@/server/workflows/rankCheckLocation";
@@ -249,12 +250,19 @@ async function finalizeRankCheckRun(input: {
   const keywordsTotal = run.keywordsTotal || keywordsChecked;
   const isPartial = checkedByDevice.some((d) => d.count < keywordsTotal);
 
+  // Fork: a validated run that queued no task crawled nothing, so it has no
+  // reading to hold and fails with the reason its first post failed.
+  const nothingQueued = input.queueStats?.queueTasks === 0;
   // Batch steps record the first per-keyword rejection on the run as it
   // happens, so a failed run shows the vendor's reason rather than a count.
-  const keywordError = run.errorMessage ?? input.batchError;
+  const keywordError =
+    run.errorMessage ??
+    (nothingQueued
+      ? rankCheckNothingQueuedError(input.queueStats?.postError)
+      : input.batchError);
   // A validated run that held every reading still finished its protocol, so
   // only a run with nothing checked and nothing held is a failure.
-  const held = heldReadingsNote(input.queueStats);
+  const held = nothingQueued ? null : heldReadingsNote(input.queueStats);
   const status =
     keywordsChecked === 0 && keywordsTotal > 0 && held === null
       ? "failed"

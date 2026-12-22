@@ -220,15 +220,21 @@ async function collectQueuedRound(
 /**
  * Post one chunk of keyword/device pairs to the queue in a metered step. A
  * failed post must not abort the run — earlier chunks are already charged at
- * DataForSEO — so the pairs the queue did not accept come back as rejected.
+ * DataForSEO — so the pairs the queue did not accept come back as rejected,
+ * with the reason when the post itself failed.
  */
 async function postQueuedChunk(
   step: WorkflowStep,
   ctx: CheckContext,
   stepName: string,
   chunk: RankCheckTaskInput[],
-): Promise<{ posted: PostedRankCheckTask[]; rejected: RankCheckTaskInput[] }> {
+): Promise<{
+  posted: PostedRankCheckTask[];
+  rejected: RankCheckTaskInput[];
+  error: string | null;
+}> {
   let posted: PostedRankCheckTask[] = [];
+  let error: string | null = null;
   try {
     posted = await pgStep(
       step,
@@ -243,13 +249,20 @@ async function postQueuedChunk(
           depth: ctx.serpDepth,
         }),
     );
-  } catch (error) {
-    console.warn(`[rank-check] ${ctx.runId} ${stepName} failed:`, error);
+  } catch (cause) {
+    console.warn(`[rank-check] ${ctx.runId} ${stepName} failed:`, cause);
+    // The engine rebuilds a failed step's error with its name before the
+    // message (see markRankCheckRunFailed).
+    error = (cause instanceof Error ? cause.message : String(cause)).replace(
+      /^\w+: /,
+      "",
+    );
   }
   const accepted = new Set(posted.map(pairKey));
   return {
     posted,
     rejected: chunk.filter((task) => !accepted.has(pairKey(task))),
+    error,
   };
 }
 
@@ -281,6 +294,8 @@ export interface QueuedCheckStats {
   undelivered: number;
   /** Validated run: page reads that failed and were retried the next round. */
   htmlUnavailable: number;
+  /** Why the first of the run's opening posts failed, if one did. */
+  postError: string | null;
 }
 
 /**
@@ -316,10 +331,11 @@ export async function runQueuedCheck(
   // Validated runs only: pairs held at their previous position.
   const withheld: QueuedTask[] = [];
   const undelivered: RankCheckTaskInput[] = [];
+  let postError: string | null = null;
   for (let i = 0; i < taskInputs.length; i += MAX_TASKS_PER_POST) {
     const chunk = taskInputs.slice(i, i + MAX_TASKS_PER_POST);
     const postIndex = Math.floor(i / MAX_TASKS_PER_POST);
-    const { posted, rejected } = await postQueuedChunk(
+    const { posted, rejected, error } = await postQueuedChunk(
       step,
       ctx,
       `post-tasks-${postIndex}`,
@@ -327,6 +343,7 @@ export async function runQueuedCheck(
     );
     pending.push(...posted.map((task) => ({ ...task, attempt: 1 })));
     fallback.push(...rejected);
+    postError ??= error;
   }
 
   const stats: QueuedCheckStats = {
@@ -341,6 +358,7 @@ export async function runQueuedCheck(
     withheld: 0,
     undelivered: 0,
     htmlUnavailable: 0,
+    postError,
   };
 
   const repostPairs = async (label: string, tasks: QueuedTask[]) => {
@@ -442,7 +460,9 @@ export async function runQueuedCheck(
     crawlCap: VALIDATED_FIRST_PASS_CRAWLS,
   });
 
-  if (ctx.validateSerps && withheld.length > 0) {
+  // A task still queued when the first pass ends is paid for, so the late
+  // pass also runs to collect it.
+  if (ctx.validateSerps && (withheld.length > 0 || pending.length > 0)) {
     await step.sleep("late-pass-wait", LATE_PASS_WAIT);
     await repostPairs("late-pass", withheld.splice(0));
     await pollRounds({

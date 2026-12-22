@@ -352,6 +352,29 @@ describe("rank check finalization", () => {
     expect(mocks.updateConfig).toHaveBeenCalled();
   });
 
+  // Fork: nothing was crawled, so nothing is held and the config is not
+  // marked checked.
+  it("fails a validated run that queued no task, with the reason", async () => {
+    mocks.runValidatedCheck.mockResolvedValueOnce({
+      queueTasks: 0,
+      withheld: 0,
+      undelivered: 3,
+      postError: "Invalid Field: 'stop_crawl_on_match'.",
+    });
+
+    await runWorkflow({ validateSerps: true });
+
+    expect(mocks.updateRun).toHaveBeenCalledWith(
+      "run_1",
+      expect.objectContaining({
+        status: "failed",
+        errorMessage:
+          "Could not queue any of this check's tasks: Invalid Field: 'stop_crawl_on_match'.",
+      }),
+    );
+    expect(mocks.updateConfig).not.toHaveBeenCalled();
+  });
+
   it("says the provider was delayed when no task left its queue", async () => {
     mocks.runQueuedCheck.mockResolvedValueOnce({
       stragglers: [],
