@@ -62,7 +62,15 @@ type Args = z.infer<z.ZodObject<typeof inputSchema>>;
 const MATRIX_COLUMNS: McpTableColumn<unknown>[] = [
   { header: "checkedAt", value: (row) => readPath(row, "checkedAt") },
   { header: "keyword", value: (row) => readPath(row, "keyword") },
-  { header: "position", value: (row) => readPath(row, "position") },
+  {
+    header: "position",
+    // A run that took no reading for a keyword on this device (a validated
+    // run held it, or its check failed) must not read as "not found".
+    value: (row) =>
+      readPath(row, "checked") === false
+        ? "no reading"
+        : readPath(row, "position"),
+  },
 ];
 
 const KEYWORD_COLUMNS: McpTableColumn<unknown>[] = [
@@ -84,7 +92,7 @@ export const getRankTrackerHistoryTool = {
   config: {
     title: "Get rank tracker history",
     description:
-      "Read-only historical rank positions from stored weekly checks. Uses no credits. get_rank_tracker only returns the latest run vs ~last week; this tool reads the full stored series (up to 730 days). Use view=matrix for a keyword × date grid, view=keyword with trackingKeywordId for one keyword, or view=trend for top-3/10/20 counts.",
+      'Read-only historical rank positions from stored weekly checks. Uses no credits. get_rank_tracker only returns the latest run vs ~last week; this tool reads the full stored series (up to 730 days). Use view=matrix for a keyword × date grid, view=keyword with trackingKeywordId for one keyword, or view=trend for top-3/10/20 counts. In the matrix, a position of — means the run read the keyword and did not find the domain, and "no reading" means the run took no reading for it on that device (a validated run held it, its check failed, or the tracker does not check that device), so its rank that day is unknown; the keyword view lists only the readings taken.',
     inputSchema,
     outputSchema: z
       .object({

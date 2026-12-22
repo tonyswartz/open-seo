@@ -204,27 +204,31 @@ const historyRow = (
   topDomains: topDomains ? JSON.stringify(topDomains) : null,
 });
 
+const sleep = vi.fn();
+
 async function runQueued(validateSerps = true) {
   const ctx = checkContext({ locationCode: 1027577, validateSerps });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- steps run directly through the pgStep mock; only sleep is called
-  const step = { sleep: vi.fn() } as unknown as WorkflowStep;
+  const step = { sleep } as unknown as WorkflowStep;
   return runQueuedCheck(step, ctx);
 }
 
+function validatedDefaults() {
+  // Each post hands back one new task id, so a reposted pair gets a new crawl.
+  let nextTask = 0;
+  mocks.rankCheckTaskPost.mockImplementation(
+    async ({ tasks }: { tasks: Array<Record<string, unknown>> }) =>
+      tasks.map((task) => ({ ...task, taskId: `task_${++nextTask}` })),
+  );
+  mocks.getSnapshotsForRun.mockResolvedValue([]);
+  mocks.getRecentSnapshotsForConfig.mockResolvedValue([]);
+  vi.mocked(fetchRankCheckTaskResult).mockResolvedValue(completedAt(1));
+  vi.mocked(fetchRankCheckTaskHtml).mockResolvedValue(ready(LOCALIZED_PAGE));
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+}
+
 describe("validated queued rank checks", () => {
-  beforeEach(() => {
-    // Each post hands back one new task id, so a reposted pair gets a new crawl.
-    let nextTask = 0;
-    mocks.rankCheckTaskPost.mockImplementation(
-      async ({ tasks }: { tasks: Array<Record<string, unknown>> }) =>
-        tasks.map((task) => ({ ...task, taskId: `task_${++nextTask}` })),
-    );
-    mocks.getSnapshotsForRun.mockResolvedValue([]);
-    mocks.getRecentSnapshotsForConfig.mockResolvedValue([]);
-    vi.mocked(fetchRankCheckTaskResult).mockResolvedValue(completedAt(1));
-    vi.mocked(fetchRankCheckTaskHtml).mockResolvedValue(ready(LOCALIZED_PAGE));
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-  });
+  beforeEach(validatedDefaults);
 
   it("crawls a dropped-location reading again and stores the clean page", async () => {
     vi.mocked(fetchRankCheckTaskHtml).mockResolvedValueOnce(
@@ -596,5 +600,43 @@ describe("validated queued rank checks", () => {
 
     expect(fetchRankCheckTaskHtml).not.toHaveBeenCalled();
     expect(mocks.insertSnapshots).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("validated queued rank checks: what the queue takes and returns", () => {
+  beforeEach(validatedDefaults);
+
+  // The queue delivers only after the late pass has begun, however many
+  // rounds the first pass polls.
+  it("collects a reading still queued when the first pass ends", async () => {
+    vi.mocked(fetchRankCheckTaskResult).mockImplementation(async () =>
+      sleep.mock.calls.some(([name]) => name === "late-pass-wait")
+        ? completedAt(1)
+        : { status: "pending" },
+    );
+
+    const stats = await runQueued();
+
+    expect(mocks.rankCheckTaskPost).toHaveBeenCalledTimes(1);
+    expect(mocks.insertSnapshots).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ position: 1 }),
+    ]);
+    expect(stats).toMatchObject({ undelivered: 0 });
+  });
+
+  // The engine rebuilds a failed step's error with its name before the message.
+  it("reports why the post failed when no task was queued", async () => {
+    mocks.rankCheckTaskPost.mockRejectedValueOnce(
+      new Error("AppError: Invalid Field: 'stop_crawl_on_match'."),
+    );
+
+    const stats = await runQueued();
+
+    expect(fetchRankCheckTaskResult).not.toHaveBeenCalled();
+    expect(stats).toMatchObject({
+      queueTasks: 0,
+      undelivered: 1,
+      postError: "Invalid Field: 'stop_crawl_on_match'.",
+    });
   });
 });

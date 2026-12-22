@@ -58,6 +58,20 @@ export function isUnsupportedLocationRunError(
   return errorMessage?.startsWith(UNSUPPORTED_LOCATION_ERROR_START) ?? false;
 }
 
+/**
+ * Fork: a validated run's error when none of its opening task posts went
+ * through, with the reason the first one failed (DataForSEO's refusal, or
+ * the request's own failure).
+ */
+export function rankCheckNothingQueuedError(reason: string | null | undefined) {
+  return `${NOTHING_QUEUED_ERROR_START}${reason ? `: ${reason}` : "."}`;
+}
+const NOTHING_QUEUED_ERROR_START = "Could not queue any of this check's tasks";
+
+export function isNothingQueuedRunError(errorMessage: string | null): boolean {
+  return errorMessage?.startsWith(NOTHING_QUEUED_ERROR_START) ?? false;
+}
+
 // A check's first results normally arrive within 10 minutes. With none after
 // the hour the running banner promises, it is waiting on DataForSEO's queue.
 const RANK_CHECK_DELAYED_AFTER_MS = 60 * 60_000;

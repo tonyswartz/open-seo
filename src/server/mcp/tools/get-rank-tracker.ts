@@ -3,6 +3,7 @@ import { sortBy } from "remeda";
 import { RankTrackingService } from "@/server/features/rank-tracking/services/RankTrackingService";
 import {
   isOutOfCreditsRunError,
+  isNothingQueuedRunError,
   isScheduledCheckQueued,
   isUnsupportedLocationRunError,
   QUEUED_CHECK_COPY,
@@ -139,6 +140,14 @@ function formatLatestRun(
   if (
     run.status === "failed" &&
     isUnsupportedLocationRunError(run.errorMessage)
+  )
+    return `Latest run: failed — ${run.errorMessage}`;
+  // Fork: a validated run that queued nothing names its reason, which the
+  // unreliable-results line below would hide. Credits keep their own line.
+  if (
+    run.status === "failed" &&
+    isNothingQueuedRunError(run.errorMessage) &&
+    !isOutOfCreditsRunError(run.errorMessage)
   )
     return `Latest run: failed — ${run.errorMessage}`;
   if (run.status === "failed")

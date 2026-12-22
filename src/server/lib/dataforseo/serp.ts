@@ -269,6 +269,7 @@ export async function postRankCheckTasks(input: {
   );
   const posted: PostedRankCheckTask[] = [];
   let costUsd = 0;
+  let firstRejection: string | null = null;
   for (const entry of response.tasks ?? []) {
     costUsd += entry.cost ?? 0;
     const tag: unknown = entry.data?.tag;
@@ -277,18 +278,29 @@ export async function postRankCheckTasks(input: {
       console.warn(
         `dataforseo.task_post.rejected-entry (${entry.status_code}): ${entry.status_message}`,
       );
+      firstRejection ??= entry.status_message || null;
       continue;
     }
     posted.push({ ...task, taskId: entry.id });
   }
 
-  return {
-    data: posted,
-    billing: {
-      path: ["v3", "serp", "google", "organic", "task_post"],
-      costUsd,
-    },
+  const billing = {
+    path: ["v3", "serp", "google", "organic", "task_post"],
+    costUsd,
   };
+  // Fork: a post DataForSEO took no task from fails with its first reason, as
+  // postOneSerpTask does for a single task, so a validated run can say why it
+  // read nothing. The meter still bills whatever DataForSEO charged.
+  if (posted.length === 0) {
+    const message = firstRejection ?? "DataForSEO created no task";
+    throw new DataforseoChargedTaskError(
+      message,
+      billing,
+      invalidFieldName(message) !== null,
+    );
+  }
+
+  return { data: posted, billing };
 }
 
 type RankCheckTaskOutcome =

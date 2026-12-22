@@ -11,6 +11,7 @@ import { GetCreditsButton } from "@/client/features/billing/InsufficientCreditsE
 import { getScheduledRankChecksPaused } from "@/serverFunctions/rank-tracking";
 import { SUBSCRIBE_ROUTE } from "@/shared/billing";
 import {
+  isNothingQueuedRunError,
   isOutOfCreditsRunError,
   isUnsupportedLocationRunError,
   QUEUED_CHECK_COPY,
@@ -132,9 +133,11 @@ export function RunNotice({
       </Notice>
     );
   }
+  // Fork: a validated run that queued nothing gives its reason too.
   if (
     run.status === "failed" &&
-    isUnsupportedLocationRunError(run.errorMessage)
+    (isUnsupportedLocationRunError(run.errorMessage) ||
+      isNothingQueuedRunError(run.errorMessage))
   ) {
     return (
       <Notice

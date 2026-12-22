@@ -116,6 +116,41 @@ describe("rank check task queue", () => {
     expect(request).toHaveBeenCalledOnce();
   });
 
+  // The entry DataForSEO returned for every task on 2026-12-11.
+  it("fails a post DataForSEO took no task from, with its first reason", async () => {
+    const refusal =
+      "Invalid Field: ''stop_crawl_on_match' is not supported for the 'google' search engine; please remove this parameter from your request payload'.";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          status_code: 20000,
+          tasks: [
+            {
+              id: "task-a",
+              status_code: 40501,
+              status_message: refusal,
+              cost: 0,
+              data: { tag: "kw-1:desktop" },
+            },
+          ],
+        }),
+      ),
+    );
+
+    await expect(
+      postRankCheckTasks({
+        tasks: [{ keyword: "alpha", keywordId: "kw-1", device: "desktop" }],
+        locationCode: 2840,
+        languageCode: "en",
+        depth: 20,
+      }),
+    ).rejects.toMatchObject({
+      message: refusal,
+      billing: { costUsd: 0 },
+    });
+  });
+
   it("posts queued tasks, maps ids by tag, and sums cost over all entries", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({

@@ -64,6 +64,25 @@ describe("get_rank_tracker_history", () => {
     expect(textContent(result)).toContain("ellensburg dui lawyer | 3");
   });
 
+  it("tells a run that took no reading apart from one that did not find the domain", async () => {
+    mocks.getPositionMatrix.mockResolvedValueOnce({
+      config,
+      device: "mobile",
+      rows: [
+        { checkedAt: "2026-09-05", keyword: "held", checked: false },
+        { checkedAt: "2026-09-05", keyword: "absent", checked: true },
+      ],
+    });
+
+    const result = await getRankTrackerHistoryTool.handler(
+      { projectId, trackerId },
+      toolContext,
+    );
+
+    expect(textContent(result)).toContain("held | no reading");
+    expect(textContent(result)).toContain("absent | —");
+  });
+
   it("requires trackingKeywordId for the keyword view", async () => {
     const result = await getRankTrackerHistoryTool.handler(
       { projectId, trackerId, view: "keyword" },
