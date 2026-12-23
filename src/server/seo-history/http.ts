@@ -4,6 +4,7 @@ import { LocalServicesReportingService } from "@/server/features/google-ads/serv
 import { SeoHistoryService } from "@/server/features/seo-history/services/SeoHistoryService";
 import { asAppError } from "@/server/lib/errors";
 import { GoogleAdsReportError } from "@/server/lib/googleAdsErrors";
+import { readReport } from "@/server/seo-history/reports";
 import { SEO_HISTORY_HTTP_PATH } from "@/shared/seo-history";
 import {
   seoHistoryKindSchema,
@@ -88,6 +89,11 @@ export async function handleSeoHistoryRequest(
 
   const url = new URL(request.url);
   const rest = url.pathname.slice(SEO_HISTORY_HTTP_PATH.length);
+  const projectId = url.searchParams.get("projectId")?.trim();
+  if (!projectId) {
+    return json(400, { error: "projectId is required" });
+  }
+
   const section =
     rest === "/ranks"
       ? "ranks"
@@ -96,21 +102,13 @@ export async function handleSeoHistoryRequest(
         : rest === "/local-services-leads"
           ? "localServicesLeads"
           : "all";
-  if (
-    rest &&
-    rest !== "/ranks" &&
-    rest !== "/snapshots" &&
-    rest !== "/local-services-leads"
-  ) {
-    return json(404, { error: "not_found" });
-  }
-
-  const projectId = url.searchParams.get("projectId")?.trim();
-  if (!projectId) {
-    return json(400, { error: "projectId is required" });
-  }
 
   try {
+    if (section === "all" && rest) {
+      const report = await readReport(rest, projectId, url.searchParams);
+      return report ?? json(404, { error: "not_found" });
+    }
+
     const payload: Record<string, unknown> = { projectId };
 
     if (section === "localServicesLeads") {
