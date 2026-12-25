@@ -1,3 +1,4 @@
+import { toRankTrackingTimestamp } from "@/server/features/rank-tracking/rankTrackingTimestamps";
 import {
   fetchRankCheckTaskHtml,
   type PostedRankCheckTask,
@@ -55,8 +56,11 @@ const AGREEMENT_SPREAD = 2;
 // (Nozzle's "usual sites", Advanced Web Ranking's SERP similarity). It is the
 // one signal that also works for pairs that never rank: a page that keeps
 // fewer than half of the sites the keyword usually shows is not that
-// keyword's page. Needs a few stored compositions before it can judge.
+// keyword's page. Needs a few stored compositions before it can judge, and
+// judges by recent ones only: a held page is never stored, so without an age
+// limit a wrong or outdated list would hold the pair's real page forever.
 const COMPOSITION_SNAPSHOTS = 5;
+const COMPOSITION_MAX_AGE_DAYS = 28;
 const COMPOSITION_MIN_SNAPSHOTS = 2;
 const COMPOSITION_MIN_USUAL_SITES = 3;
 
@@ -77,6 +81,7 @@ type HistoryRow = {
   position: number | null;
   url: string | null;
   topDomains: string | null;
+  checkedAt: string;
 };
 
 function parseTopDomains(raw: string | null): string[] {
@@ -146,6 +151,9 @@ function usualUrlOf(readings: PairReading[], typical: number): string | null {
 export function buildBaselines(rows: HistoryRow[]): Map<string, PairBaseline> {
   const readings = new Map<string, PairReading[]>();
   const compositions = new Map<string, string[][]>();
+  const compositionCutoff = toRankTrackingTimestamp(
+    new Date(Date.now() - COMPOSITION_MAX_AGE_DAYS * 24 * 60 * 60 * 1000),
+  );
   for (const row of rows) {
     const key = `${row.trackingKeywordId}:${row.device}`;
     if (row.position !== null) {
@@ -153,6 +161,7 @@ export function buildBaselines(rows: HistoryRow[]): Map<string, PairBaseline> {
       list.push({ position: row.position, url: row.url });
       readings.set(key, list);
     }
+    if (row.checkedAt < compositionCutoff) continue;
     const domains = parseTopDomains(row.topDomains);
     // Fork: rows stored before goto links were read list google.com in place of
     // the real sites, so they say nothing about the page.

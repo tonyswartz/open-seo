@@ -5,6 +5,7 @@ import {
   fetchRankCheckTaskHtml,
   fetchRankCheckTaskResult,
 } from "@/server/lib/dataforseo";
+import { toRankTrackingTimestamp } from "@/server/features/rank-tracking/rankTrackingTimestamps";
 import { AppError } from "@/server/lib/errors";
 import { checkBatchLive, expandToTaskInputs } from "./rankCheckPaths";
 import { runQueuedCheck } from "./rankCheckQueuedPath";
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   updateRun: vi.fn(),
 }));
 
+vi.mock("cloudflare:workers", () => ({ env: { DATABASE_PROVIDER: "d1" } }));
 vi.mock(
   "@/server/features/rank-tracking/repositories/RankTrackingRepository",
   () => ({ RankTrackingRepository: mocks }),
@@ -196,12 +198,16 @@ const historyRow = (
   position: number | null,
   url: string | null,
   topDomains: string[] | null = null,
+  ageDays = 7,
 ) => ({
   trackingKeywordId: "kw_0",
   device: "mobile",
   position,
   url,
   topDomains: topDomains ? JSON.stringify(topDomains) : null,
+  checkedAt: toRankTrackingTimestamp(
+    new Date(Date.now() - ageDays * 24 * 60 * 60 * 1000),
+  ),
 });
 
 const sleep = vi.fn();
@@ -301,12 +307,8 @@ describe("validated queued rank checks", () => {
   // The page looks precise, so only the pair's own history can catch it.
   it("recrawls a reading that falls off the pair's recent history and stores the one that fits", async () => {
     mocks.getRecentSnapshotsForConfig.mockResolvedValue([
-      {
-        trackingKeywordId: "kw_0",
-        device: "mobile",
-        position: 1,
-        url: "https://www.example.com/",
-      },
+      // Only the usual sites expire; positions this old still count.
+      historyRow(1, "https://www.example.com/", null, 29),
     ]);
     vi.mocked(fetchRankCheckTaskResult)
       .mockResolvedValueOnce(completedAt(null))
@@ -397,7 +399,7 @@ describe("validated queued rank checks", () => {
     const usual = ["a.com", "b.com", "c.com", "d.com"];
     mocks.getRecentSnapshotsForConfig.mockResolvedValue([
       historyRow(null, null, usual),
-      historyRow(null, null, ["a.com", "b.com", "c.com", "d.com", "e.com"]),
+      historyRow(null, null, [...usual, "e.com"], 27),
     ]);
     vi.mocked(fetchRankCheckTaskResult)
       .mockResolvedValueOnce(
@@ -520,6 +522,24 @@ describe("validated queued rank checks", () => {
 
     expect(mocks.insertSnapshots).toHaveBeenCalledTimes(1);
     expect(stats).toMatchObject({ historySuspect: 0 });
+  });
+
+  // A held page is never stored, so a pair whose stored pages are wrong or
+  // outdated would otherwise be held on every run from then on.
+  it("does not judge composition from pages stored over four weeks ago", async () => {
+    const outdated = ["a.com", "b.com", "c.com", "d.com"];
+    mocks.getRecentSnapshotsForConfig.mockResolvedValue([
+      historyRow(null, null, outdated, 29),
+      historyRow(null, null, outdated, 29),
+    ]);
+    vi.mocked(fetchRankCheckTaskResult).mockResolvedValue(
+      completedAt(null, null, ["x.com", "y.com", "z.com"]),
+    );
+
+    const stats = await runQueued();
+
+    expect(mocks.insertSnapshots).toHaveBeenCalledTimes(1);
+    expect(stats).toMatchObject({ historySuspect: 0, withheld: 0 });
   });
 
   it("accepts an unranked reading for a pair with no ranked history", async () => {
