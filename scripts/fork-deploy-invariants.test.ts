@@ -103,6 +103,17 @@ const SHIPPED_SQLITE_MIGRATIONS = [
   "0087_analytics_providers",
   "0088_rapid_namora",
   "0089_project_context_author",
+  "0090_abnormal_thor_girl",
+  "0091_modern_naoko",
+  "0092_fuzzy_paladin",
+  "0093_new_lady_deathstrike",
+  "0094_gifted_nextwave",
+  "0095_sidebar_notice",
+  "0096_natural_kate_bishop",
+  "0097_bizarre_gressill",
+  "0098_whole_hardball",
+  "0099_late_tag",
+  "0100_handy_pestilence",
 ];
 
 type Journal = { entries: { idx: number; when: number; tag: string }[] };

@@ -1,3 +1,4 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
 import * as React from "react";
 import {
   useMutation,
@@ -7,8 +8,9 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
-import { Btn, ConfirmAction, Panel } from "@/client/components/optic";
+import { Btn, Panel, SectionMessage } from "@/client/components/optic";
 import { GoogleConnectedState } from "@/client/features/integrations/GoogleConnectedState";
+import { GoogleDisconnectConfirm } from "@/client/features/integrations/GoogleDisconnectConfirm";
 import { GoogleLinkErrorAlert } from "@/client/features/integrations/GoogleLinkErrorAlert";
 import { GoogleOAuthSetupWarning } from "@/client/features/integrations/GoogleOAuthSetupWarning";
 import { GoogleProjectEmptyState } from "@/client/features/integrations/GoogleProjectEmptyState";
@@ -19,6 +21,7 @@ import {
 import {
   googleConnectionOptions,
   googleProviders,
+  refreshGoogleConnection,
   type GoogleConnection,
   type GoogleProvider,
 } from "@/client/features/integrations/googleProviders";
@@ -30,7 +33,24 @@ import { cn } from "cn";
  * Connects one project to Search Console or Google Analytics: link a Google
  * account, pick a property, change it, or disconnect.
  */
-export function GoogleConnectionCard({
+export function GoogleConnectionCard(
+  props: React.ComponentProps<typeof ConnectionControls>,
+) {
+  if (useReadOnly()) {
+    return (
+      <Panel>
+        <SectionMessage
+          title={`${googleProviders[props.provider].name} isn’t connected`}
+        >
+          Reports will appear here once an admin connects this project.
+        </SectionMessage>
+      </Panel>
+    );
+  }
+  return <ConnectionControls {...props} />;
+}
+
+function ConnectionControls({
   provider,
   projectId,
   onDismiss,
@@ -116,10 +136,7 @@ export function GoogleConnectionCard({
   }, [savedSelection, selection, picking, connected]);
 
   const afterChange = () => {
-    queryClient.removeQueries({ queryKey: accountsKey });
-    void queryClient.invalidateQueries({ queryKey: connectionKey });
-    for (const queryKey of config.dependentKeys(projectId))
-      void queryClient.invalidateQueries({ queryKey });
+    refreshGoogleConnection(queryClient, provider, projectId);
     setPicking(false);
   };
   const setPropertyMutation = useMutation({
@@ -257,7 +274,7 @@ export function GoogleConnectionCard({
                 >
                   Cancel
                 </Btn>
-                {connected ? null : dismissButton}
+                {connected || bare ? null : dismissButton}
               </>
             }
             onRetry={() => void accountsQuery.refetch()}
@@ -290,18 +307,15 @@ export function GoogleConnectionCard({
       ) : null}
     </div>
   );
-  const confirm = confirmingDisconnect ? (
-    <ConfirmAction
-      title={`Disconnect ${config.name}?`}
-      confirmLabel="Disconnect"
+  const confirm = (
+    <GoogleDisconnectConfirm
+      open={confirmingDisconnect}
+      name={config.name}
       pending={disconnectMutation.isPending}
       onClose={() => setConfirmingDisconnect(false)}
       onConfirm={() => disconnectMutation.mutate()}
-    >
-      This project stops showing {config.name} data. Your Google account stays
-      linked, so you can choose the property again any time.
-    </ConfirmAction>
-  ) : null;
+    />
+  );
   if (bare)
     return (
       <div className="o-ws-gcard o-ws-gcard-bare">

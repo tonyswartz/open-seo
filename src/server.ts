@@ -14,10 +14,7 @@ import {
   setRuntimeAuthMode,
   usesBetterAuth,
 } from "@/lib/auth-mode";
-import {
-  createOpenSeoOAuthProvider,
-  type OpenSeoOAuthEnv,
-} from "@/server/mcp/oauth-provider";
+import { createOpenSeoOAuthProvider } from "@/server/mcp/oauth-provider";
 import { requestWithPublicOrigin } from "@/server/mcp/public-origin";
 import { MCP_ROUTE } from "@/server/mcp/context";
 import { withPgClient } from "@/db";
@@ -197,11 +194,7 @@ async function handleAppRequest(
   }
 
   if (usesBetterAuth(authMode)) {
-    return openSeoOAuthProvider.fetch(
-      publicRequest,
-      env as OpenSeoOAuthEnv,
-      ctx,
-    );
+    return openSeoOAuthProvider.fetch(publicRequest, env, ctx);
   }
 
   if (
@@ -224,13 +217,23 @@ export { RankCheckWorkflow } from "./server/workflows/RankCheckWorkflow";
 export { AiVisibilityWorkflow } from "./server/workflows/AiVisibilityWorkflow";
 export { LocalRankWorkflow } from "./server/workflows/LocalRankWorkflow";
 export { WeeklyReportWorkflow } from "./server/workflows/WeeklyReportWorkflow";
+export { SearchNotificationsWorkflow } from "./server/workflows/SearchNotificationsWorkflow";
 export { RetiredChatStorage as SamChatAgent } from "./server/account-deletion/RetiredChatStorage";
+export { AgentTurn } from "./server/features/agent/AgentTurn";
 
 // Daily OAuth KV garbage collection; must match a trigger in wrangler.jsonc.
 const MCP_OAUTH_PURGE_CRON = "17 3 * * *";
 
 export default {
   fetch,
+  async queue(batch: MessageBatch, env: Env) {
+    const { consumeScheduledCloro } =
+      await import("./server/lib/cloro/scheduled");
+    for (const message of batch.messages) {
+      await consumeScheduledCloro(message, env.KV);
+      message.ack();
+    }
+  },
   async scheduled(
     controller: ScheduledController,
     env: Env,
@@ -249,9 +252,7 @@ export default {
       // Only the modes with their own accounts run the OAuth provider (and
       // have OAUTH_KV bound).
       if (usesBetterAuth(authMode)) {
-        const result = await openSeoOAuthProvider.purgeExpiredData(
-          env as OpenSeoOAuthEnv,
-        );
+        const result = await openSeoOAuthProvider.purgeExpiredData(env);
         console.log("[mcp-oauth] purged expired OAuth data", result);
       }
       if (isHostedAuthMode(authMode)) {
@@ -331,6 +332,10 @@ export default {
         await runScheduledAiVisibility();
       }),
       withPgClient(() => sendFirstAuditEmails()),
+      import("@/server/features/notifications/searchNotifications").then(
+        ({ enqueueSearchNotifications }) =>
+          enqueueSearchNotifications(env, new Date(controller.scheduledTime)),
+      ),
       withPgClient(async () => {
         const { enqueueWeeklyReportWorkflow } =
           await import("@/server/features/weekly-report/sendWeeklyReports");

@@ -1,17 +1,11 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
+import { Tool } from "@/client/navigation/items";
+import { ToolPageHead } from "@/client/navigation/ToolPageHead";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ChatCenteredTextIcon,
-  PlusIcon,
-  SlidersHorizontalIcon,
-} from "@phosphor-icons/react";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import {
-  PageFrame,
-  PageHead,
-  Panel,
-  SectionMessage,
-} from "@/client/components/optic";
+import { PageFrame, Panel } from "@/client/components/optic";
 import { projectsQueryOptions } from "@/client/features/projects/projectQueries";
 import {
   saveAiVisibilityTracker,
@@ -33,12 +27,14 @@ import { PromptsView } from "./PromptsView";
 import { ViewSwitch, type PromptTrackingTab } from "./PromptTrackingTabs";
 import { TrackerEditor, TrackerEditorMode } from "./TrackerEditor";
 import { prefetchRunNowCost, TrackingCostReview } from "./TrackingCostReview";
+import { shareOfVoice } from "@/shared/ai-visibility-results";
 import { TrackingOverview } from "./TrackingOverview";
+import { VisibilityExport } from "./VisibilityExport";
 import {
   DESCRIPTION,
-  engineList,
+  TrackingStart,
+  NoAnswers,
   RunNotices,
-  shareOfVoice,
   RunNowAction,
   StatusLine,
   TrackingSkeleton,
@@ -48,6 +44,7 @@ import { PromptEditor, TrackerPatchReview } from "./TrackerPatchReview";
 import {
   AiLoadFailed,
   aiRunResultsQueryOptions,
+  aiTrendQueryOptions,
   aiVisibilityKey,
   isRunPending,
   useAiRunProgress,
@@ -69,7 +66,9 @@ export function PromptTrackingPage({
   if (failed)
     return (
       <PageFrame
-        head={<PageHead title="Prompt Tracking" description={DESCRIPTION} />}
+        head={
+          <ToolPageHead tool={Tool.AiVisibility} description={DESCRIPTION} />
+        }
       >
         <Panel>
           <AiLoadFailed
@@ -106,6 +105,7 @@ function PromptTrackingContent({
   state: AiTrackerState;
   defaultMarket: ProjectMarket;
 }) {
+  const readOnly = useReadOnly();
   const queryClient = useQueryClient();
   const [editorMode, setEditorMode] = useState<TrackerEditorMode | null>(null);
   const [managingTracking, setManagingTracking] = useState(false);
@@ -121,6 +121,8 @@ function PromptTrackingContent({
       : state.recentRuns[0]) ?? null;
   const progress = useAiRunProgress(projectId, currentRun);
   const results = useQuery(aiRunResultsQueryOptions(projectId, currentRun?.id));
+  const metricsRunId = state.previousMetricsRunId ?? currentRun?.id;
+  const metrics = useQuery(aiRunResultsQueryOptions(projectId, metricsRunId));
   const tracker = state.tracker;
   const ownBrand = state.brands.find((brand) => brand.own);
   const activePrompts = state.prompts.filter(
@@ -161,8 +163,16 @@ function PromptTrackingContent({
   // change, so the dialog opens on the current price.
   const engines = state.engines.join();
   useEffect(() => {
-    if (tracker) prefetchRunNowCost(queryClient, projectId, tracker);
-  }, [queryClient, projectId, tracker, activePrompts.length, engines]);
+    if (!readOnly && tracker)
+      prefetchRunNowCost(queryClient, projectId, tracker);
+  }, [
+    readOnly,
+    queryClient,
+    projectId,
+    tracker,
+    activePrompts.length,
+    engines,
+  ]);
   const schedule = tracker && (
     <TrackingScheduleSummary
       tracker={tracker}
@@ -181,9 +191,9 @@ function PromptTrackingContent({
     />
   );
 
-  const share = results.isLoading
+  const share = metrics.isLoading
     ? undefined
-    : shareOfVoice(results.data, state);
+    : shareOfVoice(metrics.data, state);
   const views = (
     <ViewSwitch
       projectId={projectId}
@@ -194,20 +204,13 @@ function PromptTrackingContent({
       }}
     />
   );
-  const resultsState = {
-    data: results.data,
-    isLoading: results.isLoading,
-    isFetching: results.isFetching,
-    error: results.error,
-    refetch: () => void results.refetch(),
-  };
 
   return (
     <>
       <PageFrame
         head={
-          <PageHead
-            title="Prompt Tracking"
+          <ToolPageHead
+            tool={Tool.AiVisibility}
             description={
               state.configured ? (
                 <StatusLine run={liveRun} tracker={tracker} />
@@ -216,7 +219,7 @@ function PromptTrackingContent({
               )
             }
             actions={
-              state.configured ? (
+              !readOnly && state.configured ? (
                 <>
                   <button
                     type="button"
@@ -240,51 +243,32 @@ function PromptTrackingContent({
         }
       >
         {!state.configured ? (
-          <Panel>
-            <SectionMessage
-              icon={ChatCenteredTextIcon}
-              title="Add the questions your customers ask AI"
-              actions={
-                <button
-                  type="button"
-                  className="o-btn o-btn-primary"
-                  onClick={() => setEditorMode(TrackerEditorMode.Prompts)}
-                >
-                  <PlusIcon aria-hidden />
-                  Add prompts
-                </button>
-              }
-            >
-              We run them on a schedule.
-            </SectionMessage>
-          </Panel>
+          <TrackingStart
+            onAdd={() => setEditorMode(TrackerEditorMode.Prompts)}
+          />
         ) : (
           <>
-            {!liveRun ? (
-              <Panel>
-                <SectionMessage
-                  icon={ChatCenteredTextIcon}
-                  title="No answers yet"
-                >
-                  Use Run now to ask {engineList(state)} your{" "}
-                  {activePrompts.length}{" "}
-                  {activePrompts.length === 1 ? "prompt" : "prompts"} and see
-                  which answers name or cite you. Tracking settings can run them
-                  on a schedule.
-                </SectionMessage>
-              </Panel>
-            ) : (
+            <RunNotices
+              run={liveRun}
+              error={progress.error}
+              skipReason={busy ? null : (tracker?.lastSkipReason ?? null)}
+            />
+            {!liveRun && !tracker?.lastSkipReason && (
+              <NoAnswers state={state} count={activePrompts.length} />
+            )}
+            {liveRun && (
               <TrackingOverview
-                projectId={projectId}
+                trendOptions={(days) => aiTrendQueryOptions(projectId, days)}
                 brand={ownBrand ? aiBrandLabel(ownBrand) : "Your brand"}
                 collecting={busy}
                 share={share}
-                notices={
-                  <RunNotices
-                    error={progress.error}
-                    skipReason={busy ? null : (tracker?.lastSkipReason ?? null)}
+                renderExport={(trend) => (
+                  <VisibilityExport
+                    projectId={projectId}
+                    brand={ownBrand}
+                    trend={trend}
                   />
-                }
+                )}
               />
             )}
             {tab === "prompts" && (
@@ -293,7 +277,8 @@ function PromptTrackingContent({
                 projectId={projectId}
                 state={state}
                 currentRun={currentRun}
-                results={resultsState}
+                results={results}
+                metrics={metrics}
                 collecting={busy}
                 views={views}
                 onSetup={() => setEditorMode(TrackerEditorMode.Prompts)}
@@ -307,21 +292,21 @@ function PromptTrackingContent({
               <CompetitorsView
                 projectId={projectId}
                 state={state}
-                runId={currentRun?.id}
-                rows={results.data}
-                loading={results.isLoading}
-                error={results.error}
-                retry={() => void results.refetch()}
+                runId={metricsRunId}
+                rows={metrics.data}
+                loading={metrics.isLoading}
+                error={metrics.error}
+                retry={() => void metrics.refetch()}
                 collecting={busy}
                 views={views}
               />
             )}
             {tab === "citations" && (
               <CitationsView
-                key={currentRun?.id ?? "new"}
+                key={metricsRunId ?? "new"}
                 projectId={projectId}
                 state={state}
-                runId={currentRun?.id}
+                runId={metricsRunId}
                 collecting={busy}
                 views={views}
               />

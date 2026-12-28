@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  env: { OPENSEO_HISTORY_READ_KEY: "read-only-key" as string | undefined },
+  env: { OPENSEO_HISTORY_READ_KEY: "read-only-key" } as {
+    OPENSEO_HISTORY_READ_KEY?: string;
+  },
   getPositionMatrix: vi.fn(),
   list: vi.fn(),
   listLeads: vi.fn(),

@@ -1,3 +1,4 @@
+import { DashboardPlaceholder } from "./DashboardSkeleton";
 import { rankSummariesQueryOptions } from "@/client/features/rank-tracking/queries";
 import { useQuery } from "@tanstack/react-query";
 import { sort } from "remeda";
@@ -32,9 +33,9 @@ type Summary = Awaited<
 type Move = {
   id: string;
   keyword: string;
-  position: number | null;
+  position: number;
   previous: number | null;
-  /** Places gained (positive) or lost (negative); entering or leaving the
+  /** Places gained (positive) or lost (negative); entering the
    *  checked depth counts from just past it. */
   change: number;
 };
@@ -78,8 +79,8 @@ function summarise(
   const moves: Move[] = [];
   for (const { row, result } of results) {
     const { position, previousPosition: previous } = result;
-    if (position == null && previous == null) continue;
-    const change = (previous ?? depth + 1) - (position ?? depth + 1);
+    if (position == null) continue;
+    const change = (previous ?? depth + 1) - position;
     if (change !== 0 && hasPrevious)
       moves.push({
         id: row.trackingKeywordId,
@@ -146,6 +147,8 @@ export function RankingsPanel({
   // Nothing tracked yet: the panel stays out of the way. A failed list stays
   // quiet too, since the rest of the dashboard doesn't depend on it.
   if (!config) return null;
+  if (resultsQuery.isPending && !config.lastRunCompletedAt)
+    return <DashboardPlaceholder card="stats" />;
 
   const device = config.devices === "mobile" ? "mobile" : "desktop";
   const data = resultsQuery.data;
@@ -214,7 +217,8 @@ export function RankingsPanel({
         <div className="o-msg o-compact o-dash-fill">
           <h3>Waiting for the first check</h3>
           <p>
-            Positions for {fmtInt(config.keywordCount)} keywords appear here
+            Positions for {fmtInt(config.keywordCount)}{" "}
+            {config.keywordCount === 1 ? "keyword" : "keywords"} appear here
             once {config.domain} has been checked.
           </p>
         </div>
@@ -254,7 +258,9 @@ export function RankingsPanel({
               Moves show after the next check, compared with this one.
             </p>
           ) : summary.moves.length === 0 ? (
-            <p className="o-dash-quiet">No position changes this week.</p>
+            <p className="o-dash-quiet">
+              No measured position changes this week.
+            </p>
           ) : (
             <ul className="o-dash-list o-dash-moves">
               {summary.moves.slice(0, 5).map((move) => (
@@ -262,19 +268,7 @@ export function RankingsPanel({
                   <span className="o-dash-kw" title={move.keyword}>
                     {move.keyword}
                   </span>
-                  <span
-                    className={cn(
-                      "o-tnum o-dash-n",
-                      move.position == null && "o-nil",
-                    )}
-                    title={
-                      move.position == null
-                        ? `Not in the top ${config.serpDepth}`
-                        : `Position ${move.position}`
-                    }
-                  >
-                    {move.position == null ? "–" : `#${move.position}`}
-                  </span>
+                  <span className="o-tnum o-dash-n">#{move.position}</span>
                   <MoveLabel move={move} />
                 </li>
               ))}
@@ -289,8 +283,6 @@ export function RankingsPanel({
 function MoveLabel({ move }: { move: Move }) {
   if (move.previous == null)
     return <span className="o-delta o-up o-dash-move">New</span>;
-  if (move.position == null)
-    return <span className="o-delta o-down o-dash-move">Lost</span>;
   const Icon = move.change > 0 ? ArrowUpIcon : ArrowDownIcon;
   return (
     <span

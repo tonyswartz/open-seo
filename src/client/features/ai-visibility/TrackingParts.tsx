@@ -1,16 +1,29 @@
-import { WarningIcon, PlayIcon } from "@phosphor-icons/react";
+import { useReadOnly } from "@/client/features/team/readOnly";
+import { Tool } from "@/client/navigation/items";
+import { ToolPageHead } from "@/client/navigation/ToolPageHead";
+import { isHostedClientAuthMode } from "@/lib/auth-mode";
+import {
+  WarningIcon,
+  PlayIcon,
+  ChatCenteredTextIcon,
+  PlusIcon,
+} from "@phosphor-icons/react";
 import { GetCreditsButton } from "@/client/features/billing/InsufficientCreditsError";
-import { JobMeter, PageFrame, PageHead } from "@/client/components/optic";
+import {
+  JobMeter,
+  Notice,
+  PageFrame,
+  Panel,
+  SectionMessage,
+} from "@/client/components/optic";
 import {
   AI_ENGINE_LABELS,
-  aiLiveRunDuration,
+  aiCheckDuration,
   type AiRun,
   type AiTrackerState,
 } from "@/shared/ai-visibility";
 import { scheduleLabel } from "@/shared/rank-tracking";
-import { brandShares } from "./CompetitorsView";
-import { pct } from "./marks";
-import type { ShareOfVoice } from "./TrackingOverview";
+
 import { AiQueryError, aiDate, isRunPending } from "./shared";
 
 export const DESCRIPTION =
@@ -22,22 +35,6 @@ export function engineList(state: AiTrackerState) {
   return names.length > 1
     ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
     : (names[0] ?? "AI models");
-}
-
-export function shareOfVoice(
-  rows: Parameters<typeof brandShares>[0] | undefined,
-  state: AiTrackerState,
-): ShareOfVoice | null {
-  if (!rows?.length) return null;
-  const { summaries, total } = brandShares(rows, state.engines);
-  const index = summaries.findIndex((brand) => brand.own);
-  const own = summaries[index];
-  if (!own || !total) return null;
-  return {
-    share: pct(own.mentions, total) ?? 0,
-    rank: index + 1,
-    brands: summaries.length,
-  };
 }
 
 /**
@@ -86,13 +83,12 @@ export function StatusLine({
   // While a run collects, the head's meter shows its progress; this line
   // only says when the answers should be in.
   if (run && isRunPending(run)) {
-    const left = Math.max(run.expected - run.completed - run.failed, 1);
     return (
       <span className="av-status" role="status">
         <span>Collecting answers</span>
-        {run.trigger === "manual" ? (
+        {run.trigger !== "scheduled" && isHostedClientAuthMode() ? (
           <span className="av-status-dim av-then">
-            ready in {aiLiveRunDuration(left)}
+            usually takes {aiCheckDuration(run.expected)}
           </span>
         ) : null}
       </span>
@@ -121,14 +117,8 @@ export function StatusLine({
       ) : null}
       {run ? (
         <span className="av-status-dim av-then">
-          Updated {aiDate(run.completedAt ?? run.createdAt)}
-        </span>
-      ) : null}
-      {run?.status === "failed" || run?.status === "partial" ? (
-        <span className="av-status-warn av-then">
-          {run.status === "failed"
-            ? "The last run failed"
-            : `${run.failed} ${run.failed === 1 ? "answer" : "answers"} failed in the last run`}
+          {run.status === "failed" ? "Last check" : "Updated"}{" "}
+          {aiDate(run.completedAt ?? run.createdAt)}
         </span>
       ) : null}
     </span>
@@ -138,7 +128,7 @@ export function StatusLine({
 export function TrackingSkeleton() {
   return (
     <PageFrame
-      head={<PageHead title="Prompt Tracking" description={DESCRIPTION} />}
+      head={<ToolPageHead tool={Tool.AiVisibility} description={DESCRIPTION} />}
     >
       <section
         className="o-panel o-thick o-cast o-overview av-overview"
@@ -190,15 +180,82 @@ export function TrackingSkeleton() {
   );
 }
 
-/** Under the overview's numbers: a failed progress read, a skipped run. */
+export function TrackingStart({ onAdd }: { onAdd: () => void }) {
+  const readOnly = useReadOnly();
+  return (
+    <Panel>
+      <SectionMessage
+        icon={ChatCenteredTextIcon}
+        title={
+          readOnly
+            ? "No tracked prompts yet"
+            : "Add the questions your customers ask AI"
+        }
+        actions={
+          !readOnly && (
+            <button
+              type="button"
+              className="o-btn o-btn-primary"
+              onClick={onAdd}
+            >
+              <PlusIcon aria-hidden />
+              Add prompts
+            </button>
+          )
+        }
+      >
+        {!readOnly && "We run them on a schedule."}
+      </SectionMessage>
+    </Panel>
+  );
+}
+
+export function NoAnswers({
+  state,
+  count,
+}: {
+  state: AiTrackerState;
+  count: number;
+}) {
+  const readOnly = useReadOnly();
+  return (
+    <Panel>
+      <SectionMessage icon={ChatCenteredTextIcon} title="No answers yet">
+        {readOnly ? (
+          "Answers will appear here after the first check."
+        ) : (
+          <>
+            Use Run now to ask {engineList(state)} your {count}{" "}
+            {count === 1 ? "prompt" : "prompts"} and see which answers name or
+            cite you. Tracking settings can run them on a schedule.
+          </>
+        )}
+      </SectionMessage>
+    </Panel>
+  );
+}
+
+export function RunFailureNotice({ run }: { run: AiRun }) {
+  const notice = run.failureNotice;
+  if (!notice) return null;
+  return (
+    <Notice icon={WarningIcon} tone="warn" title={notice.title}>
+      {notice.detail}
+    </Notice>
+  );
+}
+
 export function RunNotices({
+  run,
   error,
   skipReason,
 }: {
+  run: AiRun | null;
   error: unknown;
   /** Why the last scheduled run was skipped; stale while a run collects. */
   skipReason: string | null;
 }) {
+  const readOnly = useReadOnly();
   return (
     <>
       {error ? (
@@ -206,16 +263,26 @@ export function RunNotices({
           <AiQueryError error={error} />
         </div>
       ) : null}
+      {run && <RunFailureNotice run={run} />}
       {skipReason ? (
-        <p className="o-notice av-notice" role="status">
-          <WarningIcon aria-hidden />
-          <span>
-            {skipReason === "INSUFFICIENT_CREDITS"
-              ? "The last scheduled run was skipped: you were out of credits."
-              : `The last scheduled run was skipped: ${skipReason}`}
-          </span>
-          {skipReason === "INSUFFICIENT_CREDITS" ? <GetCreditsButton /> : null}
-        </p>
+        <Notice
+          icon={WarningIcon}
+          tone="warn"
+          title={
+            skipReason === "INSUFFICIENT_CREDITS"
+              ? "A check couldn't start."
+              : "The scheduled check couldn't start."
+          }
+          action={
+            !readOnly && skipReason === "INSUFFICIENT_CREDITS" ? (
+              <GetCreditsButton />
+            ) : null
+          }
+        >
+          {skipReason === "INSUFFICIENT_CREDITS"
+            ? "There weren't enough credits."
+            : skipReason}
+        </Notice>
       ) : null}
     </>
   );

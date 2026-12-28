@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiCheckDuration, aiMoney } from "@/shared/ai-visibility";
 import type { BillingCustomerContext } from "@/server/billing/subscription";
 import type { AiVisibilityService } from "@/server/features/ai-visibility/services/AiVisibilityService";
 import { AiVisibilityError } from "@/server/features/ai-visibility/services/aiVisibilityErrors";
@@ -37,20 +38,24 @@ import {
 } from "./ai-visibility-output-schemas";
 
 function runNextAction(run: {
+  failureNotice: { title: string; detail: string } | null;
   status: string;
   id: string;
   pollAfterSeconds: number;
 }) {
   if (run.status === "queued" || run.status === "running")
     return `Next read after ${run.pollAfterSeconds}s with get_ai_visibility_run; do not submit another check to poll.`;
-  return `Collection has finished. Read get_ai_visibility_results for run ${run.id} to inspect answers and per-engine failures; no further polling is needed.`;
+  const notice = run.failureNotice;
+  return `${notice ? `${notice.title} ${notice.detail}` : "Collection has finished."} Read get_ai_visibility_results for run ${run.id} to inspect answers and per-engine failures.`;
 }
 
-function recoveryFor(error: AiVisibilityError) {
+function recoveryFor(error: AiVisibilityError, tool: string) {
   if (error.runId)
     return `Read get_ai_visibility_run for run ${error.runId}. Do not start another check to poll it.`;
   if (error.reason === "COST_LIMIT_EXCEEDED")
-    return "Call estimate_ai_visibility_cost for the current price, then retry with its runNowCostUsd as maxCostUsd.";
+    return tool === "set_ai_visibility_schedule"
+      ? "Call estimate_ai_visibility_cost for the full tracker. Get approval for baselineCostUsd and pass it as maxBaselineCostUsd when retrying."
+      : "Call estimate_ai_visibility_cost for the current price, then retry with its runNowCostUsd as maxCostUsd.";
   return "Read get_ai_visibility_tracker and resolve the reported issue before retrying.";
 }
 
@@ -121,7 +126,7 @@ function defineAiTool<
           });
         } catch (error) {
           if (!(error instanceof AiVisibilityError)) throw error;
-          const recovery = recoveryFor(error);
+          const recovery = recoveryFor(error, options.name);
           return {
             ...mcpResponse({
               text: `${error.message} ${recovery}\n${meta.url}`,
@@ -150,7 +155,7 @@ export const generateAiVisibilityPromptsTool = defineAiTool({
   readOnly: false,
   openWorld: true,
   description:
-    "Generate editable topic and prompt suggestions for AI tracking from the project's shared context. Supply topic to add prompts to a saved topic or to name a new one, or omit it for a new topic the model names. Saved prompts and excludePrompts drafts are left out. Costs credits for one model call. Nothing is saved or collected: review the suggestions, then save them through save_ai_visibility_tracker with the returned topic. For questions people already ask about a keyword, use research_ai_visibility_prompts.",
+    "Generate editable topic and prompt suggestions for AI tracking from the project's shared context. Supply topic to add prompts to a saved topic or to name a new one, or omit it for a new topic the model names. Saved prompts and excludePrompts drafts are left out. Costs credits for one model call. Nothing is saved or collected: review the suggestions, then save them through save_ai_visibility_tracker with the returned topic. For prompts checked against live ChatGPT answers, use research_ai_visibility_prompts.",
   execute: (s, a, b) => s.generatePrompts(a, b),
   summarize: (d) =>
     `Generated ${d.prompts.length} prompt suggestions for ${d.topic}. Review and edit before saving.`,
@@ -192,10 +197,12 @@ export const researchAiVisibilityPromptsTool = defineAiTool({
   openWorld: true,
   path: "research",
   description:
-    "Find questions people ask about a keyword, with ChatGPT's answer to each, the sources it cited, and whether the project's domain is cited or its brand mentioned. US English data only. The questions come from a database built mostly from Google \"People also ask\" questions; they are not logged ChatGPT prompts, and nobody can see real ChatGPT prompt volume. A model keeps only the questions that use the keyword in the business's sense, so niche keywords may return few prompts. The most common questions come first. Costs credits for one prompt search and one relevance check per keyword, cached for 24 hours. Requires a paid plan on hosted OpenSEO. Nothing is saved or collected: save picked prompts with source prompt_research through save_ai_visibility_tracker. For new prompt ideas written from project context, use generate_ai_visibility_prompts.",
+    "Generate up to 20 US English prompts for a topic using project context and check them in ChatGPT. Returns prompts with cited sources, brand mentions, domain citations and tracking status, most relevant first. These are generated examples, with no measured demand. Uses credits for generation and up to 20 live checks. Research stops after one minute. While running, prompts include answers so far. Repeat with poll=true in 15 seconds for the updated list. Complete results cached for 24 hours, partial results for 15 minutes. Requires a paid plan on hosted OpenSEO. Save picks with source prompt_research through save_ai_visibility_tracker.",
   execute: (s, a, b) => s.researchPrompts(a, b),
   summarize: (d) =>
-    `Found ${d.prompts.length} relevant prompts for "${d.keyword}".`,
+    d.running
+      ? "Research is running. Repeat with poll=true in 15 seconds."
+      : `${d.partial ? "Partial results. " : ""}Found ${d.prompts.length} relevant prompts for "${d.keyword}".`,
 });
 
 export const getAiVisibilityTrackerTool = defineAiTool({
@@ -263,10 +270,10 @@ export const estimateAiVisibilityCostTool = defineAiTool({
   output: aiCostOutput,
   readOnly: true,
   description:
-    "Estimate what AI visibility checks cost, without collecting answers: one scheduled check, a one-off check, and a month of a daily, weekly, or monthly schedule. Pass patch to price proposed settings, or promptIds to price only those prompts. costUsd prices each scheduled check; runNowCostUsd prices a one-off check, which collects live answers sooner at a higher price. Uses no credits. To run a one-off check, pass runNowCostUsd to run_ai_visibility_check as maxCostUsd.",
+    "Estimate AI visibility costs without spending credits. Pass patch for proposed settings or promptIds for a subset. costUsd and monthlyCostUsd use the highest eligible scheduled price per check and per month. runNowCostUsd prices a one-off check: at the live price up to 100 answers, and at the scheduled price above that (Claude and Perplexity cost the same either way). Pass it to run_ai_visibility_check as maxCostUsd. If enabling or changing a schedule starts a first check immediately, baselineCostUsd prices that extra check the same way.",
   execute: (s, a) => s.estimateCost(a),
   summarize: (d) =>
-    `${d.observations} answers: $${d.costUsd.toFixed(4)} (${d.costCredits} credits) per scheduled check, $${d.runNowCostUsd.toFixed(4)} (${d.runNowCostCredits} credits) to run now. Estimate on the ${d.scheduleInterval} schedule: $${d.monthlyCostUsd.toFixed(2)}/month (${d.checksPerMonth} ${d.checksPerMonth === 1 ? "check" : "checks"}).${d.warnings.length ? ` Warnings: ${d.warnings.join("; ")}` : ""}`,
+    `${d.observations} answers. Up to ${aiMoney(d.costUsd)} (${d.costCredits} OpenSEO credits) per scheduled check. Estimated monthly cost is ${aiMoney(d.monthlyCostUsd)} for ${d.checksPerMonth} ${d.scheduleInterval} ${d.checksPerMonth === 1 ? "check" : "checks"}. ${aiMoney(d.runNowCostUsd)} (${d.runNowCostCredits} OpenSEO credits) to run now, usually ready in ${aiCheckDuration(d.observations)} on hosted OpenSEO.${d.baselineCostUsd != null ? ` Enabling or changing the schedule also runs a first check now for ${aiMoney(d.baselineCostUsd)}.` : ""}${d.warnings.length ? ` ${d.warnings.join(" ")}` : ""}`,
 });
 export const setAiVisibilityScheduleTool = defineAiTool({
   name: "set_ai_visibility_schedule",
@@ -279,7 +286,7 @@ export const setAiVisibilityScheduleTool = defineAiTool({
   readOnly: false,
   openWorld: true,
   description:
-    "Turn AI visibility tracking on at a daily, weekly, or monthly cadence, change the cadence or run time, or pause future checks. An enabled schedule spends credits on every check, and checks stop when credits run out. The first enable queues one baseline check and returns its run: read that run instead of buying another check. Pausing lets a running check finish. For what a check costs, use estimate_ai_visibility_cost; for a one-off check now, use run_ai_visibility_check.",
+    "Turn AI visibility tracking on at a daily, weekly, or monthly cadence, change the cadence or run time, or pause future checks. An enabled schedule spends credits on every check, and checks stop when credits run out. Before any enabled=true call, including a cadence or time change, call estimate_ai_visibility_cost for the full tracker with the proposed scheduleInterval. If baselineCostUsd is present, get approval and pass it as maxBaselineCostUsd for the immediate first check, which can take hours on a large tracker. Read the returned run instead of starting another check. Pausing lets a running check finish.",
   execute: (s, a, b) => s.setSchedule(a, b),
   summarize: (d) =>
     `AI tracking ${d.state.tracker?.enabled ? `enabled ${d.state.tracker.scheduleInterval}, next check ${d.state.tracker.nextCheckAt}` : "paused"}.${d.run ? ` Run ${d.run.id}: ${d.run.completed}/${d.run.expected} completed. ${runNextAction(d.run)}` : d.state.tracker?.enabled && d.state.tracker.lastSkipReason === "INSUFFICIENT_CREDITS" ? " No baseline check ran because the account is out of credits, and scheduled checks are skipped until credits are added." : ""}`,
@@ -292,7 +299,7 @@ export const runAiVisibilityCheckTool = defineAiTool({
   readOnly: false,
   openWorld: true,
   description:
-    "Start a one-off paid AI visibility check now, leaving the schedule unchanged. It collects live answers, about 15 a minute: a few prompts finish within minutes, and 300 prompts on six engines (1,800 answers) take about 2 hours. maxCostUsd is a spending ceiling: pass runNowCostUsd from estimate_ai_visibility_cost, and the check is refused if it now costs more. Only one check runs per project at a time. Returns a run immediately: follow it with get_ai_visibility_run, and never call this tool again to poll.",
+    "Start a one-off paid AI visibility check now, leaving the schedule unchanged. Checks up to 100 answers are collected live. Larger ones use the scheduled queue at the scheduled price, except Claude and Perplexity answers, which are always live. On hosted OpenSEO, 100 answers usually take up to 40 minutes and 4,000 up to 4 hours. maxCostUsd is a spending ceiling: pass runNowCostUsd from estimate_ai_visibility_cost, and the check is refused if it now costs more. Only one check runs per project at a time. Returns a run immediately: follow it with get_ai_visibility_run, and never call this tool again to poll.",
   execute: (s, a, b) => s.runCheck(a, b),
   summarize: (d) =>
     `Run ${d.id}: ${d.status}, ${d.completed}/${d.expected} completed. ${runNextAction(d)}`,
@@ -324,10 +331,10 @@ export const getAiVisibilityResultsTool = defineAiTool({
   output: aiResultsOutput,
   readOnly: true,
   description:
-    "Read how often the brand and its competitors appear in AI answers for one tracking run: prompt and engine observations, plus brand comparison counts. For a normal review make one run-wide call with no filters (runId, topic, engines, and promptId null, competitorGap false): never enumerate every engine or prompt, and pass engines to filter to a few in a single call. Defaults to neutral prompts in the latest baseline or scheduled run, excluding manual checks; pass a manual run's runId to read it, and branded=all to include branded diagnostics. Derive competitor gaps from the returned rows, or make a separate competitorGap=true query. Uses no credits. Next, read get_ai_visibility_sources once with the returned runId, and inspect 2-3 full answers by passing observation IDs to get_ai_visibility_answer.",
+    "Read how often the brand and its competitors appear in AI answers for one tracking run: prompt and engine observations, plus brand comparison counts. For a normal review make one run-wide call with no filters (runId, topic, engines, and promptId null, competitorGap false): never enumerate every engine or prompt, and pass engines to filter to a few in a single call. Defaults to neutral prompts in the latest baseline or scheduled run with prompts included in metrics, excluding manual checks; pass a manual run's runId to read it, and branded=all to include branded diagnostics. Prompts marked excludeFromMetrics are omitted from comparisons. Pass their promptId and branded=all to inspect their answers. Derive competitor gaps from the returned rows, or make a separate competitorGap=true query. Uses no credits. Next, read get_ai_visibility_sources once with the returned runId, and inspect 2-3 full answers by passing observation IDs to get_ai_visibility_answer.",
   execute: (s, a) => s.getResults(a),
   summarize: (d) =>
-    `${resultScopeNotice(d.appliedFilters.branded)} ${d.appliedFilters.competitorGap ? "Gap-only results" : "Results"}: ${d.rows.length}/${d.totalCount} result rows; ${d.coverage.completed}/${d.coverage.expected} valid answers, ${d.coverage.noAnswer} no-answer collections, ${d.coverage.failed} failed.${d.nextCursor ? ` Next cursor ${d.nextCursor}.` : ""}${d.totalCount === 0 && d.coverage.completed > 0 ? " No answers matched the selected filters; this does not mean answer details are missing. Remove restrictive filters to read all retained answers." : ""}${d.run === null ? " There is no baseline or scheduled run to read yet. If a manual check ran, pass its runId from get_ai_visibility_tracker; otherwise wait for the first scheduled check." : ""}`,
+    `${resultScopeNotice(d.appliedFilters.branded)} ${d.appliedFilters.competitorGap ? "Gap-only results" : "Results"}: ${d.rows.length}/${d.totalCount} result rows; ${d.coverage.completed}/${d.coverage.expected} valid answers, ${d.coverage.noAnswer} no-answer collections, ${d.coverage.failed} failed.${d.nextCursor ? ` Next cursor ${d.nextCursor}.` : ""}${d.totalCount === 0 && d.coverage.completed > 0 ? " No answers matched the selected filters; this does not mean answer details are missing. Remove restrictive filters to read all retained answers." : ""}${d.run === null ? " No baseline or scheduled run matches this scope yet. If a manual check ran, pass its runId from get_ai_visibility_tracker; otherwise wait for the first scheduled check." : ""}`,
 });
 export const getAiVisibilityAnswerTool = defineAiTool({
   name: "get_ai_visibility_answer",
@@ -349,8 +356,17 @@ export const getAiVisibilitySourcesTool = defineAiTool({
   readOnly: true,
   path: "sources",
   description:
-    "List the pages or domains AI answers cited in one tracking run, with ownership, answer and prompt counts, per-engine counts, and supporting observation IDs. For a normal review make one run-wide call with the runId from get_ai_visibility_results and no other filters (topic, engines, and promptId null, competitorGap false): never enumerate every engine or prompt, and pass engines to filter to a few in a single call. Defaults to neutral prompts; pass branded=all to include branded diagnostics. A competitorGap=true query is a separate subset and must be labeled as one; coverage describes the run before the gap filter, so check appliedFilters. Uses no credits, and never crawls URLs or collects answers. For the answers behind a source, pass its observation IDs to get_ai_visibility_answer.",
-  execute: (s, a) => s.getSources(a),
+    "List the pages or domains AI answers cited in one tracking run, with ownership, answer and prompt counts, per-engine counts, and supporting observation IDs. For a normal review make one run-wide call with the runId from get_ai_visibility_results and no other filters (topic, engines, and promptId null, competitorGap false): never enumerate every engine or prompt, and pass engines to filter to a few in a single call. Defaults to neutral prompts in the latest baseline or scheduled run with prompts included in metrics; pass branded=all to include branded diagnostics. Sources always omit answers excluded from metrics. A competitorGap=true query is a separate subset and must be labeled as one; coverage describes the run before the gap filter, so check appliedFilters. Uses no credits, and never crawls URLs or collects answers. For the answers behind a source, pass its observation IDs to get_ai_visibility_answer.",
+  // The app needs every prompt behind a source. Here a widely cited domain
+  // would list 1,000 IDs, so cap them like the observation IDs.
+  execute: async (s, a) => {
+    const sources = await s.getSources(a);
+    const rows = sources.rows.map((row) => ({
+      ...row,
+      promptIds: row.promptIds.slice(0, 20),
+    }));
+    return { ...sources, rows };
+  },
   summarize: (d) =>
     `${resultScopeNotice(d.appliedFilters.branded)} ${d.appliedFilters.competitorGap ? "Gap-only sources" : "Sources"}: ${d.rows.length}/${d.totalCount} cited ${d.groupBy === "domain" ? "domains" : "pages"}; ${d.coverage.completed}/${d.coverage.expected} valid answers, ${d.coverage.noAnswer} no-answer collections, ${d.coverage.failed} failed.${d.nextCursor ? ` Next cursor ${d.nextCursor}.` : ""}${d.totalCount === 0 && d.coverage.completed > 0 ? " No cited sources matched these filters; this does not mean answer details are missing. Remove restrictive filters to inspect the full sample." : ""}`,
 });

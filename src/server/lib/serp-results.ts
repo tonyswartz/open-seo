@@ -1,12 +1,33 @@
 import { isGoogleRedirect } from "@/shared/google-serp-url";
+import type { TerminalSearchCost } from "@/server/billing/searchCharges";
+import { MAX_ORGANIC_DEPTH } from "@/shared/rank-tracking";
+import { isSupportedLocationCode } from "@/shared/keyword-locations";
 import type {
   RankCheckResult,
   SerpLiveItem,
 } from "@/server/lib/dataforseo/serp";
 
-// Both providers page Google results in tens, up to ten pages.
+/** A terminal receipt includes a cost only when the provider bills at completion. */
+type RankCheckCost = TerminalSearchCost | { costUsd?: never };
+
+export type RankCheckTaskOutcome =
+  | { status: "pending" }
+  | (RankCheckCost & {
+      status: "failed";
+      message: string;
+      upstreamFailure: boolean;
+    })
+  | (RankCheckCost & { status: "completed"; result: RankCheckResult });
+
+export function supportsCloroSerp(locationCode?: number, depth?: number) {
+  return (
+    (locationCode === undefined || isSupportedLocationCode(locationCode)) &&
+    (depth === undefined || depth <= MAX_ORGANIC_DEPTH)
+  );
+}
+
 export function clampSerpDepth(depth: number): number {
-  return Math.min(100, Math.max(10, depth));
+  return Math.min(MAX_ORGANIC_DEPTH, Math.max(10, depth));
 }
 
 const GOOGLE_GOTO_TIMEOUT_MS = 5_000;

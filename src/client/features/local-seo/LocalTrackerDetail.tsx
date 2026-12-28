@@ -1,3 +1,4 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
 import { localTrackerQueryOptions } from "./queries";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ import { formatNextCheck } from "@/client/features/rank-tracking/scheduleTime";
 import {
   isLocalScanActive,
   localAreaLabel,
+  localGridLocation,
   LocalScanStatus,
 } from "@/shared/local-seo";
 import { scheduleLabel } from "@/shared/rank-tracking";
@@ -142,6 +144,7 @@ function TrackerContent({
     ? LOCAL_AREAS[area].name
     : localAreaLabel(tracker, unit);
   const [confirming, setConfirming] = useState(false);
+  const readOnly = useReadOnly();
   const [managingKeywords, setManagingKeywords] = useState(false);
   const [configuring, setConfiguring] = useState(false);
   const [changingArea, setChangingArea] = useState(false);
@@ -164,8 +167,9 @@ function TrackerContent({
     checks.filter((check) => !isLocalScanActive(check.status)).length >= 2;
   const history = historyAvailable && search.view === "history";
   const openCheck =
-    keywords.length && !active ? () => setConfirming(true) : null;
-  const openKeywords = active ? null : () => setManagingKeywords(true);
+    !readOnly && keywords.length && !active ? () => setConfirming(true) : null;
+  const openKeywords =
+    readOnly || active ? null : () => setManagingKeywords(true);
 
   return (
     <PageFrame
@@ -176,6 +180,13 @@ function TrackerContent({
           description={
             <>
               {tracker.address ?? "No public address"}
+              <span className="o-ls-sep" aria-hidden>
+                ·
+              </span>
+              <wbr />
+              <b className="o-ls-grid-name">
+                {tracker.gridName ?? "Grid"} · {localGridLocation(tracker)}
+              </b>
               <span className="o-ls-sep" aria-hidden>
                 ·
               </span>
@@ -202,54 +213,58 @@ function TrackerContent({
             </>
           }
           actions={
-            <>
-              <button
-                type="button"
-                className="o-btn o-btn-quiet"
-                aria-label="Configure"
-                onClick={() => setConfiguring(true)}
-              >
-                <GearSixIcon aria-hidden />
-                <span className="o-ls-lbl">Configure</span>
-              </button>
-              <button
-                type="button"
-                className="o-btn o-btn-secondary"
-                disabled={Boolean(active)}
-                title={active ? "Wait for the check to finish" : undefined}
-                aria-label="Change area"
-                onClick={() => setChangingArea(true)}
-              >
-                <GridNineIcon aria-hidden />
-                <span className="o-ls-lbl">Change area</span>
-              </button>
-              {active ? (
-                <CheckMeter data={data} checkId={active.id} />
-              ) : (
+            !readOnly && (
+              <>
                 <button
                   type="button"
-                  className="o-btn o-btn-primary"
-                  disabled={!openCheck}
-                  title={
-                    keywords.length
-                      ? undefined
-                      : "Add keywords to check rankings"
-                  }
-                  onClick={() => openCheck?.()}
+                  className="o-btn o-btn-quiet"
+                  aria-label="Configure"
+                  onClick={() => setConfiguring(true)}
                 >
-                  <PlayIcon aria-hidden />
-                  Check rankings
+                  <GearSixIcon aria-hidden />
+                  <span className="o-ls-lbl">Configure</span>
                 </button>
-              )}
-            </>
+                <button
+                  type="button"
+                  className="o-btn o-btn-secondary"
+                  disabled={Boolean(active)}
+                  title={active ? "Wait for the check to finish" : undefined}
+                  aria-label="Change area"
+                  onClick={() => setChangingArea(true)}
+                >
+                  <GridNineIcon aria-hidden />
+                  <span className="o-ls-lbl">Change area</span>
+                </button>
+                {active ? (
+                  <CheckMeter data={data} checkId={active.id} />
+                ) : (
+                  <button
+                    type="button"
+                    className="o-btn o-btn-primary"
+                    disabled={!openCheck}
+                    title={
+                      keywords.length
+                        ? undefined
+                        : "Add keywords to check rankings"
+                    }
+                    onClick={() => openCheck?.()}
+                  >
+                    <PlayIcon aria-hidden />
+                    Check rankings
+                  </button>
+                )}
+              </>
+            )
           }
         />
       }
     >
-      <ScheduledLocalChecksPausedNotice
-        hasScheduledCheck={tracker.scheduleInterval !== "manual"}
-      />
-      {!active ? (
+      {!readOnly && (
+        <ScheduledLocalChecksPausedNotice
+          hasScheduledCheck={tracker.scheduleInterval !== "manual"}
+        />
+      )}
+      {!readOnly && !active ? (
         <LocalTrackerSkipNotice
           reason={tracker.lastSkipReason}
           onManageKeywords={openKeywords}

@@ -19,11 +19,37 @@ vi.mock(
 
 describe("getLatestResults", () => {
   beforeEach(() => {
-    mocks.getConfigById.mockResolvedValue({ id: "config_1" });
+    mocks.getConfigById.mockResolvedValue({ id: "config_1", isActive: true });
     mocks.getKeywordsForConfig.mockResolvedValue([]);
     mocks.getLatestSnapshotsForKeywords.mockResolvedValue([]);
     mocks.getSnapshotsBeforeDate.mockResolvedValue([]);
     mocks.getEarliestSnapshotsForKeywords.mockResolvedValue([]);
+  });
+
+  it.each([null, { isActive: false }])(
+    "checks project access and activity before any public results lookup (%j)",
+    async (config) => {
+      mocks.getConfigById.mockResolvedValue(config);
+      await expect(
+        getLatestResults("config_1", "project_1", "7d", { activeOnly: true }),
+      ).rejects.toThrow("Rank tracking config not found");
+      expect(mocks.getKeywordsForConfig).not.toHaveBeenCalled();
+      expect(mocks.getLatestSnapshotsForKeywords).not.toHaveBeenCalled();
+      expect(mocks.getSnapshotsBeforeDate).not.toHaveBeenCalled();
+      expect(mocks.getLatestRunForConfig).not.toHaveBeenCalled();
+    },
+  );
+
+  // Fork: upstream returns null here (its checks were capped at 30 results).
+  it("compares a miss with a former rank past page three", async () => {
+    const key = { trackingKeywordId: "kw", device: "desktop" };
+    mocks.getKeywordsForConfig.mockResolvedValue([{ id: "kw" }]);
+    mocks.getSnapshotsBeforeDate.mockResolvedValue([{ ...key, position: 45 }]);
+    mocks.getLatestSnapshotsForKeywords.mockResolvedValue([
+      { ...key, position: null, checkedAt: "2026-12-25 15:00:00" },
+    ]);
+    const result = await getLatestResults("config_1", "project_1");
+    expect(result.rows[0]?.desktop.previousPosition).toBe(45);
   });
 
   it("keeps snapshot freshness when a newer run fails before writing snapshots", async () => {

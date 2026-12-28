@@ -96,7 +96,7 @@ describe("rank tracking management MCP tools", () => {
       expect.objectContaining({
         domain: "openseo.so",
         devices: "mobile",
-        serpDepth: 40,
+        serpDepth: 30,
         scheduleInterval: "manual",
       }),
     );
@@ -267,8 +267,13 @@ describe("rank tracking management MCP tools", () => {
 
   it("changes the schedule only under an approved per-check ceiling", async () => {
     mocks.estimateCost.mockResolvedValue({
-      costUsd: 0.012,
-      costCredits: 12,
+      costCredits: 10,
+      scheduledEstimate: {
+        costUsd: 0.012,
+        costCredits: 12,
+        checksPerMonth: 4,
+        monthlyCostCredits: 48,
+      },
       keywordCount: 3,
     });
     mocks.getValidatedConfig.mockResolvedValue({
@@ -313,13 +318,11 @@ describe("rank tracking management MCP tools", () => {
     });
     mocks.estimateCost
       .mockResolvedValueOnce({
-        costUsd: 0.012,
-        costCredits: 12,
+        scheduledEstimate: { costUsd: 0.012, costCredits: 12 },
         keywordCount: 3,
       })
       .mockResolvedValueOnce({
-        costUsd: 0.4,
-        costCredits: 400,
+        scheduledEstimate: { costUsd: 0.4, costCredits: 400 },
         keywordCount: 100,
       });
 

@@ -26,6 +26,8 @@ import {
 } from "@/serverFunctions/google-ads";
 import { GOOGLE_ADS_SELF_HOSTED_SETUP_DOCS_URL } from "@/shared/google-ads";
 
+const handleConnect = () => void startGoogleLink("gads", window.location.href);
+
 /** Fork: connects one project to a Google Ads account for Local Services Ads
  *  reporting, laid out like the Search Console and Analytics cards. */
 export function GoogleAdsConnectionCard({ projectId }: { projectId: string }) {
@@ -114,9 +116,6 @@ export function GoogleAdsConnectionCard({ projectId }: { projectId: string }) {
       invalidateConnectionState();
     },
   });
-  const handleConnect = () =>
-    void startGoogleLink("gads", window.location.href);
-
   return (
     <Panel className="o-ws-gcard" labelledBy={titleId}>
       <header className="o-ws-gcard-head">

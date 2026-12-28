@@ -117,52 +117,6 @@
   color: var(--o-ink-3);
 }
 
-/* ═══════════════ Notices ═══════════════ */
-.o-area-rank-tracking .rt-notice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 10px 12px;
-}
-.o-area-rank-tracking .rt-notice-ic {
-  display: grid;
-  place-items: center;
-  flex: none;
-  align-self: flex-start;
-  width: 28px;
-  height: 28px;
-  margin-top: 2px;
-  border-radius: var(--o-r-sm);
-  background: var(--o-info-tint);
-  color: var(--o-info);
-}
-.o-area-rank-tracking .rt-notice[data-tone="warn"] .rt-notice-ic {
-  background: var(--o-warn-tint);
-  color: var(--o-warn);
-}
-.o-area-rank-tracking .rt-notice[data-tone="bad"] .rt-notice-ic {
-  background: var(--o-bad-tint);
-  color: var(--o-bad);
-}
-.o-area-rank-tracking .rt-notice-ic svg {
-  width: 15px;
-  height: 15px;
-}
-.o-area-rank-tracking .rt-notice p {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 0;
-  color: var(--o-ink-2);
-}
-.o-area-rank-tracking .rt-notice p b {
-  color: var(--o-ink);
-  font-weight: 600;
-}
-.o-area-rank-tracking .rt-notice-act {
-  flex: none;
-}
-
 /* ═══════════════ Tracked domains ═══════════════ */
 .o-area-rank-tracking .rt-list-filters {
   display: flex;
@@ -716,6 +670,15 @@
 }
 
 /* ═══════════════ Positions and change ═══════════════ */
+.o-area-rank-tracking .rt-inline-change {
+  display: none;
+}
+@container (width < 480px) {
+  .o-area-rank-tracking .rt-inline-change:not(:empty) {
+    display: inline-flex;
+    margin-left: 8px;
+  }
+}
 .o-area-rank-tracking .rt-pos {
   display: inline-flex;
   align-items: center;
@@ -1251,25 +1214,67 @@
   display: flex;
   width: 100%;
 }
-.o-area-rank-tracking .rt-city {
-  position: relative;
-  margin-top: 8px;
-}
-.o-area-rank-tracking .rt-city > div {
+.rt-location-summary {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--o-h-sm);
+  margin-bottom: 4px;
+  color: var(--o-ink-2);
+  font-size: var(--o-t-xs);
+  font-weight: 500;
 }
-.o-area-rank-tracking .rt-city .rt-select-btn {
-  flex: 1;
+.rt-location-summary .o-btn {
+  font-size: inherit;
 }
-/* With a city picked, its clear button takes the chevron's place. */
-.o-area-rank-tracking .rt-city[data-set] .rt-select-btn > svg:last-child {
-  display: none;
+.rt-locations {
+  /* Leave part of the next row visible when there are more places to scroll to. */
+  max-height: 116px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
-.o-area-rank-tracking .rt-city .rt-field-clear {
+.rt-locations .o-x {
+  width: 24px;
+  height: 24px;
+}
+@media (pointer: coarse) {
+  .rt-locations {
+    max-height: 220px;
+  }
+  .rt-locations .o-chip,
+  .rt-locations .o-x {
+    height: 44px;
+  }
+  .rt-locations .o-x {
+    width: 44px;
+  }
+}
+.rt-location-options [data-slot="combobox-item"] {
+  padding-inline: 32px 8px;
+}
+.rt-location-options [data-slot="combobox-item"]::before {
+  content: "";
   position: absolute;
-  right: 10px;
-  top: 50%;
-  margin: -11px 0 0;
+  left: 8px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--o-r-xs);
+  box-shadow: inset 0 0 0 1.5px var(--o-box-edge);
+}
+.rt-location-options [data-slot="combobox-item"][aria-selected="true"]::before {
+  background: var(--o-accent-line);
+  box-shadow: none;
+}
+.rt-location-options [data-slot="combobox-item"] > .absolute {
+  left: 8px;
+}
+:root[data-finish="optic"]
+  .rt-location-options
+  [data-slot="combobox-item"][aria-selected="true"]
+  svg {
+  color: white;
+  width: 12px;
+  height: 12px;
 }
 .o-area-rank-tracking .rt-time {
   display: flex;
@@ -1626,6 +1631,13 @@
   }
 }
 @media (max-width: 767px) {
+  .o-area-rank-tracking .rt-meta {
+    margin-left: -15px;
+    clip-path: inset(-4px -4px -4px 15px);
+  }
+  .o-area-rank-tracking .rt-meta > span::before {
+    margin-left: 4px;
+  }
   /* Keep the location switcher reachable on narrow screens. */
   .o-area-rank-tracking .o-trail {
     flex-wrap: wrap;
@@ -1658,11 +1670,5 @@
   }
   .o-area-rank-tracking .rt-run-next {
     display: none;
-  }
-  .o-area-rank-tracking .rt-notice {
-    flex-wrap: wrap;
-  }
-  .o-area-rank-tracking .rt-notice-act {
-    margin-left: 40px;
   }
 }

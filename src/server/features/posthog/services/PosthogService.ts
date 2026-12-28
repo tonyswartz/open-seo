@@ -1,3 +1,4 @@
+// oxlint-disable-next-line import/no-cycle -- existing cycle; untangle separately
 import { AnalyticsConnectionService } from "@/server/features/analytics/services/AnalyticsConnectionService";
 import { setupProblem } from "@/server/features/analytics/apiKeyProviderErrors";
 import {
@@ -6,7 +7,7 @@ import {
 } from "@/server/features/analytics/repositories/AnalyticsKeyConnectionRepository";
 import { AppError } from "@/server/lib/errors";
 import type { AnalyticsKeyAuth } from "@/server/lib/analyticsKeyRequest";
-import { decryptApiKey, encryptApiKey } from "@/server/lib/apiKeyEncryption";
+import { decryptSecret, encryptApiKey } from "@/server/lib/apiKeyEncryption";
 import {
   analyticsKeyOnGateway,
   getGatewayAnalyticsFetch,
@@ -39,7 +40,7 @@ async function clientFor(connection: AnalyticsKeyConnection) {
   if (!connection.encryptedApiKey) {
     throw new Error(`PostHog connection ${connection.id} has no API key.`);
   }
-  const apiKey = await decryptApiKey(connection.encryptedApiKey);
+  const apiKey = await decryptSecret(connection.encryptedApiKey);
   return createPosthogClient({ host: connection.host, auth: { apiKey } });
 }
 

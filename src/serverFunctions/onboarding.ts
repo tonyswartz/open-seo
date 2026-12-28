@@ -1,3 +1,4 @@
+import { canWorkInProjects } from "@/lib/org-permissions";
 import { waitUntil } from "cloudflare:workers";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
@@ -9,7 +10,10 @@ import { ActivationRepository } from "@/server/features/activation/repositories/
 import { ProjectService } from "@/server/features/projects/services/ProjectService";
 import { McpConnectionsService } from "@/server/mcp/connections";
 import { captureServerEvent } from "@/server/lib/posthog";
-import { requireAuthenticatedContext } from "@/serverFunctions/middleware";
+import {
+  requireAuthenticatedContext,
+  requireAuthenticatedRead,
+} from "@/serverFunctions/middleware";
 
 const onboardingAnswersSchema = z.object({
   interestedFeatures: z.array(z.string()).optional(),
@@ -20,12 +24,13 @@ const onboardingAnswersSchema = z.object({
 });
 
 export const getOnboardingAnswers = createServerFn({ method: "GET" })
-  .middleware(requireAuthenticatedContext)
+  .middleware(requireAuthenticatedRead)
   .handler(async ({ context }) => {
     const answers = await db.query.userOnboardingAnswers.findFirst({
       columns: {
         completedAt: true,
         gscNudgeDismissedAt: true,
+        sidebarNoticeDismissedAt: true,
         interestedFeatures: true,
         workFor: true,
         clientWebsiteCount: true,
@@ -55,8 +60,10 @@ export const getOnboardingAnswers = createServerFn({ method: "GET" })
     }
 
     return {
+      readOnly: !canWorkInProjects(context.role),
       completedAt: answers?.completedAt ?? null,
       gscNudgeDismissedAt: answers?.gscNudgeDismissedAt ?? null,
+      sidebarNoticeDismissedAt: answers?.sidebarNoticeDismissedAt ?? null,
       userCreatedAt: userRecord?.createdAt?.toISOString() ?? null,
       answers: {
         interestedFeatures,
@@ -148,24 +155,31 @@ export const saveOnboardingAnswers = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Records that the one-time "connect Search Console" nudge has been shown and
-// resolved (dismissed or acted on) so it never reappears for this user.
+async function recordDismissal(
+  { userId, organizationId }: { userId: string; organizationId: string },
+  field: "gscNudgeDismissedAt" | "sidebarNoticeDismissedAt",
+) {
+  const now = new Date().toISOString();
+  const changes = { [field]: now, updatedAt: now };
+  await db
+    .insert(userOnboardingAnswers)
+    .values({ userId, organizationId, ...changes })
+    .onConflictDoUpdate({
+      target: userOnboardingAnswers.userId,
+      set: changes,
+    });
+  return now;
+}
+
 export const dismissGscNudge = createServerFn({ method: "POST" })
   .middleware(requireAuthenticatedContext)
   .handler(async ({ context }) => {
-    const now = new Date().toISOString();
-    await db
-      .insert(userOnboardingAnswers)
-      .values({
-        userId: context.userId,
-        organizationId: context.organizationId,
-        gscNudgeDismissedAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: userOnboardingAnswers.userId,
-        set: { gscNudgeDismissedAt: now, updatedAt: now },
-      });
-
+    await recordDismissal(context, "gscNudgeDismissedAt");
     return { ok: true };
   });
+
+export const dismissSidebarNotice = createServerFn({ method: "POST" })
+  .middleware(requireAuthenticatedContext)
+  .handler(({ context }) =>
+    recordDismissal(context, "sidebarNoticeDismissedAt"),
+  );
