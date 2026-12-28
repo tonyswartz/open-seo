@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { postCloroRankCheckTasksOnHold } from "@/server/lib/cloro/metered";
 import type { WorkflowStep } from "cloudflare:workers";
 import type { RankCheckTaskInput } from "@/server/lib/dataforseo";
 import { retryRankChecks } from "./rankCheckRetries";
@@ -13,8 +14,7 @@ const mocks = vi.hoisted(() => ({
   deleteNotFoundSnapshots: vi.fn(),
   fetchRankCheckTaskResult: vi.fn(),
   fetchCloroRankCheckTaskResult: vi.fn(),
-  postCloroRankCheckTasks:
-    vi.fn<NonNullable<CheckContext["postCloroRankCheckTasks"]>>(),
+  postCloroRankCheckTasks: vi.fn<typeof postCloroRankCheckTasksOnHold>(),
   rankCheckTaskPost:
     vi.fn<(input: { tasks: RankCheckTaskInput[] }) => Promise<unknown>>(),
 }));
@@ -23,7 +23,13 @@ vi.mock(
   "@/server/features/rank-tracking/repositories/RankTrackingRepository",
   () => ({ RankTrackingRepository: mocks }),
 );
+vi.mock("@/server/lib/cloro/metered", () => ({
+  postCloroRankCheckTasksOnHold: mocks.postCloroRankCheckTasks,
+}));
 vi.mock("@/server/lib/dataforseo", () => ({
+  createDataforseoClient: () => ({
+    serp: { rankCheckTaskPost: mocks.rankCheckTaskPost },
+  }),
   fetchRankCheckTaskResult: mocks.fetchRankCheckTaskResult,
   MAX_TASKS_PER_POST: 100,
 }));
@@ -51,6 +57,11 @@ function checkContext(
     client: { serp: { rankCheckTaskPost: mocks.rankCheckTaskPost } } as never,
     // Fork: CheckContext carries the tracker for the validated path.
     configId: "config_1",
+    billingCustomer: {
+      organizationId: "org",
+      userId: "user",
+      userEmail: "user@example.com",
+    },
     keywords: keywordIds.map((id) => ({ id, keyword: `keyword ${id}` })),
     devices,
     serpDepth: 10,
@@ -58,6 +69,7 @@ function checkContext(
     locationCode: 2840,
     languageCode: "en",
     runId: "run_1",
+    providerFailures: new Map(),
   };
 }
 
@@ -126,6 +138,17 @@ beforeEach(() => {
 });
 
 describe("retryRankChecks", () => {
+  it("keeps the device of a confirmed upstream task failure", async () => {
+    const ctx = checkContext(["kw_0"], "both");
+    mocks.fetchRankCheckTaskResult
+      .mockResolvedValueOnce({ status: "failed", upstreamFailure: true })
+      .mockResolvedValueOnce({ status: "failed", upstreamFailure: false });
+    await runQueuedCheck(step, ctx, Infinity);
+    expect([...ctx.providerFailures.values()]).toEqual([
+      { keywordId: "kw_0", device: "desktop" },
+    ]);
+  });
+
   it("reads a keyword its first read found only once", async () => {
     mocks.getSnapshotsForRun.mockResolvedValue([snapshot("kw_0", 5)]);
 
@@ -255,15 +278,17 @@ describe("retryRankChecks", () => {
       path: ["cloro", "v1", "async", "task", "batch"],
       creditFeature: "rank_tracking" as const,
     };
-    mocks.postCloroRankCheckTasks.mockImplementation(async ({ tasks }) => ({
-      tasks: tasks.map((task) => ({
-        ...task,
-        taskId: `cloro_${task.keywordId}`,
-        provider: "cloro" as const,
-        holdLockId: hold.hold.lockId,
-      })),
-      hold,
-    }));
+    mocks.postCloroRankCheckTasks.mockImplementation(
+      async (_customer, { tasks }) => ({
+        tasks: tasks.map((task) => ({
+          ...task,
+          taskId: `cloro_${task.keywordId}`,
+          provider: "cloro" as const,
+          holdLockId: hold.hold.lockId,
+        })),
+        hold,
+      }),
+    );
     mocks.fetchCloroRankCheckTaskResult
       .mockResolvedValueOnce({
         status: "completed",
@@ -292,7 +317,6 @@ describe("retryRankChecks", () => {
       retry({
         ...checkContext(["kw_0", "kw_never"]),
         serpProvider: "cloro" as const,
-        postCloroRankCheckTasks: mocks.postCloroRankCheckTasks,
         cloroLedger,
       }),
     ).rejects.toThrow("db write failed");
@@ -308,7 +332,8 @@ describe("retryRankChecks", () => {
     });
   });
 
-  it("keeps polling remaining Cloro tasks after a first-read save failure so all billed costs are recorded", async () => {
+  const terms = [true, undefined] as const;
+  it.each(terms)("bills after a save failure (%s)", async (confirmed) => {
     const hold = {
       hold: {
         lockId: "lock_first_1",
@@ -327,6 +352,7 @@ describe("retryRankChecks", () => {
           device: "desktop",
           taskId: "cloro_first_0",
           provider: "cloro",
+          confirmedChargesOnly: confirmed,
           holdLockId: hold.hold.lockId,
         },
         {
@@ -335,6 +361,7 @@ describe("retryRankChecks", () => {
           device: "desktop",
           taskId: "cloro_first_1",
           provider: "cloro",
+          confirmedChargesOnly: confirmed,
           holdLockId: hold.hold.lockId,
         },
       ],
@@ -357,7 +384,8 @@ describe("retryRankChecks", () => {
       .mockResolvedValueOnce({ status: "pending" })
       .mockResolvedValueOnce({
         status: "completed",
-        costUsd: 0.0012,
+        costUsd: 0,
+        legacyQuoteUsd: 0.0012,
         result: {
           keywordId: "kw_1",
           keyword: "keyword kw_1",
@@ -382,7 +410,6 @@ describe("retryRankChecks", () => {
         {
           ...checkContext(["kw_0", "kw_1"]),
           serpProvider: "cloro",
-          postCloroRankCheckTasks: mocks.postCloroRankCheckTasks,
           cloroLedger,
         },
         Date.now() + 60_000,
@@ -390,6 +417,9 @@ describe("retryRankChecks", () => {
     ).rejects.toThrow("first-read db down");
 
     expect(cloroLedger.openHolds).toEqual([hold]);
-    expect(cloroLedger.chargedByHold.lock_first_1).toBeCloseTo(0.0024, 10);
+    expect(cloroLedger.chargedByHold.lock_first_1).toBeCloseTo(
+      confirmed ? 0.0012 : 0.0024,
+      10,
+    );
   });
 });

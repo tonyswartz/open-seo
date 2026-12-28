@@ -7,6 +7,7 @@ import {
   type AiTrackerState,
 } from "@/shared/ai-visibility";
 import { aiEngineSchema } from "@/types/schemas/ai-visibility";
+import { latestMetricsRunId } from "../repositories/aiVisibilityTrendRepository";
 import { aiPromptIsBranded } from "./aiVisibilityMatching";
 import {
   aiBrands,
@@ -14,6 +15,7 @@ import {
   trackerEngines,
 } from "./aiVisibilityConfiguration";
 import { aiRunView } from "./aiVisibilityResults";
+import { AI_ANSWER_FAILURES } from "./aiVisibilityErrors";
 import { reconcileAiRun } from "./aiVisibilityRuns";
 import { hasDataforseoAccess } from "@/server/lib/provider-access";
 
@@ -32,9 +34,12 @@ const AI_ENGINE_NOTES: Record<AiEngine, string> = {
   perplexity: LIVE_NOTE,
 };
 
-export async function getTracker(input: {
-  projectId: string;
-}): Promise<AiTrackerState> {
+export async function getTracker(
+  input: {
+    projectId: string;
+  },
+  { reconcile = true } = {},
+): Promise<AiTrackerState> {
   const [config, competitors, recent, providerKey, project] = await Promise.all(
     [
       repo.getConfiguration(input.projectId),
@@ -45,13 +50,16 @@ export async function getTracker(input: {
     ],
   );
   // A run whose workflow stopped is failed here, so it never looks stuck.
-  const runs = await Promise.all(recent.map((run) => reconcileAiRun(run)));
-  const [observations, answered] = await Promise.all([
-    repo.getObservationStatuses(runs.map((r) => r.id)),
+  const runs = reconcile
+    ? await Promise.all(recent.map((run) => reconcileAiRun(run)))
+    : recent;
+  const [outcomes, answered] = await Promise.all([
+    repo.countOutcomes(runs.map((r) => r.id)),
     config
       ? repo.listAnsweredPromptIds(config.tracker.id)
       : Promise.resolve<string[]>([]),
   ]);
+  const answeredIds = new Set(answered);
   const brands = project ? aiBrands(project, competitors) : [];
   const own = brands.find((b) => b.own);
   const capabilities = aiEngineSchema.options.map((engine) => ({
@@ -86,7 +94,11 @@ export async function getTracker(input: {
       languageCode: tracker.languageCode,
       scheduleInterval: tracker.scheduleInterval,
       nextCheckAt: tracker.nextCheckAt,
-      lastSkipReason: tracker.lastSkipReason,
+      lastSkipReason:
+        tracker.lastSkipReason === AI_ANSWER_FAILURES.runFailed ||
+        tracker.lastSkipReason === AI_ANSWER_FAILURES.notCollected
+          ? null
+          : tracker.lastSkipReason,
       createdAt: tracker.createdAt,
     },
     topics: aiTopics(config),
@@ -94,18 +106,24 @@ export async function getTracker(input: {
       id: p.id,
       text: p.text,
       topic: p.topic,
+      excludeFromMetrics: p.excludeFromMetrics,
       paused: p.paused,
       archived: p.archived,
       branded: !!own && aiPromptIsBranded(p.text, own),
-      hasResults: answered.includes(p.id),
+      hasResults: answeredIds.has(p.id),
     })),
     brands,
     engines: trackerEngines(tracker),
     capabilities,
+    previousMetricsRunId:
+      runs.length &&
+      !outcomes.some((o) => o.runId === runs[0].id && !o.excludeFromMetrics)
+        ? await latestMetricsRunId(input.projectId)
+        : undefined,
     recentRuns: runs.map((r) =>
       aiRunView(
         r,
-        observations.filter((o) => o.runId === r.id),
+        outcomes.filter((o) => o.runId === r.id),
       ),
     ),
     providerConfigured,

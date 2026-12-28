@@ -1,3 +1,4 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
 import * as React from "react";
 import { projectsQueryOptions } from "@/client/features/projects/projectQueries";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -24,6 +25,8 @@ import {
   useSidebar,
 } from "@/client/components/ui/sidebar";
 
+import { NotificationBell } from "@/client/features/notifications/NotificationBell";
+
 export function AuthenticatedAppLayout({
   children,
   projectId,
@@ -40,6 +43,7 @@ export function AuthenticatedAppLayout({
    *  it down has landed. */
   holdContent?: boolean;
 }) {
+  const readOnly = useReadOnly();
   const location = useLocation();
   const [showMissingSeoApiKeyModal, setShowMissingSeoApiKeyModal] =
     React.useState(false);
@@ -55,7 +59,9 @@ export function AuthenticatedAppLayout({
     ...projectsQueryOptions(),
     enabled: ready && !projectId,
   });
-  const rememberedProjectId = getLastProjectId();
+  const rememberedProjectId =
+    (location.pathname === "/agent" && location.search.project) ||
+    getLastProjectId();
   const fallbackProjects = projectsQuery.data ?? [];
   const fallbackProjectId =
     fallbackProjects.find((project) => project.id === rememberedProjectId)
@@ -75,6 +81,7 @@ export function AuthenticatedAppLayout({
   // The setup guide is where the modal and banners send the user, so it shows
   // neither: a banner there would link to the page the user is already on.
   const shouldCheckSeoApiKeyStatus =
+    !readOnly &&
     location.pathname !== BILLING_ROUTE &&
     location.pathname !== dataforseoHelpLinkOptions.to;
   const seoApiKeyStatusQuery = useQuery({
@@ -135,7 +142,7 @@ export function AuthenticatedAppLayout({
           tokens on <html>. */}
       <OpticFinish />
       <SidebarInset className="o-canvas min-h-0 overflow-hidden">
-        <MobileTopBar />
+        <MobileTopBar ready={ready} />
         <SeoApiStatusBanners
           shouldShowSeoApiWarning={shouldShowSeoApiWarning}
           seoApiKeyStatusError={seoApiKeyStatusError}
@@ -159,7 +166,10 @@ export function AuthenticatedAppLayout({
         />
       ) : null}
 
-      {ready && openedProjectId && projectId === openedProjectId ? (
+      {ready &&
+      !readOnly &&
+      openedProjectId &&
+      projectId === openedProjectId ? (
         <WrappedPopup
           projectId={openedProjectId}
           suppressed={
@@ -170,7 +180,7 @@ export function AuthenticatedAppLayout({
         />
       ) : null}
 
-      {ready ? (
+      {ready && !readOnly ? (
         <GscReEngagementModal
           projectId={sidebarProjectId}
           suppressed={showMissingSeoApiKeyModal || wrappedOpen}
@@ -180,8 +190,8 @@ export function AuthenticatedAppLayout({
   );
 }
 
-function MobileTopBar() {
-  const { toggleSidebar } = useSidebar();
+function MobileTopBar({ ready }: { ready: boolean }) {
+  const { toggleSidebar, isMobile } = useSidebar();
   return (
     // The installed iOS app draws under the status bar (viewport-fit=cover with
     // a translucent status bar), so the bar pads itself below it.
@@ -197,6 +207,11 @@ function MobileTopBar() {
       <Link to="/" className="ml-1 font-semibold text-foreground">
         OpenSEO
       </Link>
+      {ready && isMobile && (
+        <div className="ml-auto">
+          <NotificationBell mobile />
+        </div>
+      )}
     </div>
   );
 }

@@ -68,6 +68,12 @@ function checkContext(overrides: Partial<CheckContext> = {}): CheckContext {
       },
     } as unknown as CheckContext["client"],
     configId: "config_1",
+    providerFailures: new Map(),
+    billingCustomer: {
+      organizationId: "org",
+      userId: "user",
+      userEmail: "user@example.com",
+    },
     keywords: [{ id: "kw_0", keyword: "kw_0" }],
     devices: "mobile",
     serpDepth: 40,

@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataforseoChargedTaskError } from "@/server/lib/dataforseo/envelope";
 import { serpSnapshotItemSchema } from "@/server/lib/dataforseo/serp";
 import { AppError } from "@/server/lib/errors";
+import { CLORO_USD_PER_CREDIT } from "./pricing";
 import {
-  CLORO_USD_PER_CREDIT,
   fetchCloroLiveSerp,
   fetchCloroRankCheckTaskResult,
   postCloroRankCheckTasks,
 } from "@/server/lib/cloro/serp";
+
+vi.mock("cloudflare:workers", () => ({ env: {} }));
 
 const mocks = vi.hoisted(() => ({
   getOptionalEnvValue: vi.fn<(name: string) => Promise<string | undefined>>(),
@@ -242,19 +244,12 @@ describe("cloro live SERP", () => {
     );
 
     // An explicit empty organicResults array is a valid 0-result Google SERP.
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({ success: true, result: { organicResults: [] } }),
-            { status: 200 },
-          ),
-        ),
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ success: true, result: { organicResults: [] } }),
     );
     await expect(fetchCloroLiveSerp(query)).resolves.toMatchObject({
       data: [],
+      billing: { costUsd: 0 },
     });
   });
 });
@@ -267,7 +262,24 @@ describe("cloro async rank check tasks", () => {
     targetDomain: "example.com",
   };
 
-  it("posts batch rank checks, bills only accepted entries, and collects rank results", async () => {
+  it("does not bill a completed rank check from a quote alone", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        task: { id: rankQuery.taskId, status: "COMPLETED" },
+        credits: { creditsToCharge: 5, creditsCharged: null },
+        response: { organicResults: [] },
+      }),
+    );
+    await expect(
+      fetchCloroRankCheckTaskResult(rankQuery),
+    ).resolves.toMatchObject({
+      status: "completed",
+      costUsd: 0,
+      legacyQuoteUsd: 5 * CLORO_USD_PER_CREDIT,
+    });
+  });
+
+  it("posts a batch without charging the quote and collects the final cost", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -292,6 +304,7 @@ describe("cloro async rank check tasks", () => {
               index: 1,
               error: { code: "VALIDATION_ERROR", message: "bad query" },
             },
+            { success: false, index: 2, error: { code: "UPSTREAM_ERROR" } },
           ],
         }),
       )
@@ -320,16 +333,25 @@ describe("cloro async rank check tasks", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
+    const onUpstreamFailure = vi.fn();
     const posted = await postCloroRankCheckTasks({
+      onUpstreamFailure,
       tasks: [
         { keyword: "alpha", keywordId: "kw-1", device: "desktop" },
         { keyword: "beta", keywordId: "kw-2", device: "mobile" },
+        { keyword: "gamma", keywordId: "kw-3", device: "mobile" },
       ],
       locationCode: 2840,
       languageCode: "en",
-      depth: 20,
+      depth: 100,
     });
 
+    expect(parseRequestBody(fetchMock.mock.calls[0][1])).toMatchObject(
+      [54, 57, 57].map((udm) => ({ payload: { pages: 10, udm } })),
+    );
+    expect(onUpstreamFailure.mock.calls).toEqual([
+      [{ keyword: "gamma", keywordId: "kw-3", device: "mobile" }],
+    ]);
     expect(posted.data).toEqual([
       {
         keyword: "alpha",
@@ -337,11 +359,12 @@ describe("cloro async rank check tasks", () => {
         device: "desktop",
         taskId: "cloro-task-1",
         provider: "cloro",
+        confirmedChargesOnly: true,
       },
     ]);
     expect(posted.billing).toEqual({
       path: ["cloro", "v1", "async", "task", "batch"],
-      costUsd: 5 * CLORO_USD_PER_CREDIT,
+      costUsd: 0,
     });
 
     await expect(fetchCloroRankCheckTaskResult(rankQuery)).resolves.toEqual({
@@ -388,6 +411,8 @@ describe("cloro async rank check tasks", () => {
     await expect(fetchCloroRankCheckTaskResult(rankQuery)).resolves.toEqual({
       status: "failed",
       message: "Google returned 503",
+      upstreamFailure: true,
+      providerCode: "UPSTREAM_ERROR",
       costUsd: 0,
     });
     await expect(

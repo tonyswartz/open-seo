@@ -1,7 +1,7 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { UsersIcon } from "@phosphor-icons/react";
-import { sort } from "remeda";
 import { cssVars, Panel, Favicon } from "@/client/components/optic";
 import {
   AI_ENGINE_LABELS,
@@ -17,22 +17,7 @@ import { EngineMark, pct, useWidth } from "./marks";
 import { SuggestedCompetitors } from "./SuggestedCompetitors";
 import { AiQueryError } from "./shared";
 
-/**
- * Brands ranked by how often the latest run's answers name them, like the
- * server's competitor summary: non-branded prompts only, so prompts that name
- * you don't inflate your share.
- */
-export function brandShares(rows: AiObservationRow[], engines: AiEngine[]) {
-  const scoped = rows.filter(
-    (row) => !row.branded && engines.includes(row.engine),
-  );
-  const summaries = sort(
-    summarizeAiBrands(scoped),
-    (a, b) => b.mentions - a.mentions || Number(b.own) - Number(a.own),
-  );
-  const total = summaries.reduce((sum, brand) => sum + brand.mentions, 0);
-  return { scoped, summaries, total };
-}
+import { brandShares } from "@/shared/ai-visibility-results";
 
 /** The Competitors view: share of voice by brand, and by AI model. */
 export function CompetitorsView({
@@ -56,6 +41,7 @@ export function CompetitorsView({
   collecting: boolean;
   views: ReactNode;
 }) {
+  const readOnly = useReadOnly();
   const [selected, setSelected] = useState<AiEngine[] | null>(null);
   const engines = selected ?? state.engines;
   // Narrow panels drop the per-model columns, then citations and position.
@@ -97,11 +83,13 @@ export function CompetitorsView({
             ? `${competitors.length} ${competitors.length === 1 ? "competitor" : "competitors"} saved`
             : "No competitors saved yet"}
         </h3>
-        <p>
-          {competitors.length
-            ? `${competitors.map((brand) => brand.name).join(", ")}. Run your prompts to see how often AI answers name and cite each one.`
-            : "Add the brands you compete with in project context, then run your prompts to compare."}
-        </p>
+        {!readOnly && (
+          <p>
+            {competitors.length
+              ? `${competitors.map((brand) => brand.name).join(", ")}. Run your prompts to see how often AI answers name and cite each one.`
+              : "Add the brands you compete with in project context, then run your prompts to compare."}
+          </p>
+        )}
       </div>
     );
   } else if (error) {
@@ -121,7 +109,7 @@ export function CompetitorsView({
         <p>
           {collecting
             ? "Brands appear here as answers arrive."
-            : "Choose more AI models to compare brands."}
+            : "Choose more AI models or check that you have non-branded prompts included in metrics."}
         </p>
       </div>
     );
@@ -189,13 +177,15 @@ export function CompetitorsView({
         </h2>
         {views}
         <span className="o-grow" />
-        <Link
-          to="/p/$projectId/context"
-          params={{ projectId }}
-          className="o-btn o-btn-secondary o-sm"
-        >
-          Manage competitors
-        </Link>
+        {!readOnly && (
+          <Link
+            to="/p/$projectId/settings/context"
+            params={{ projectId }}
+            className="o-btn o-btn-secondary o-sm"
+          >
+            Manage competitors
+          </Link>
+        )}
       </header>
       {runId && state.engines.length > 1 ? (
         <div className="av-toolbar">
@@ -206,12 +196,12 @@ export function CompetitorsView({
             onChange={setSelected}
           />
           <span className="av-toolbar-note">
-            Non-branded prompts in the latest run
+            Non-branded prompts in the latest measured run
           </span>
         </div>
       ) : null}
       <div ref={boxRef}>{body}</div>
-      {runId ? (
+      {!readOnly && runId ? (
         <SuggestedCompetitors
           projectId={projectId}
           state={state}

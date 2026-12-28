@@ -12,6 +12,14 @@ declare namespace Cloudflare {
     // blocked, and the only renderer on Docker.
     CONTEXT_API_KEY?: string;
     OAUTH_KV: KVNamespace;
+    // Hosted rank checks and scheduled AI visibility share a consumer pool.
+    // oxlint-disable-next-line typescript-eslint/consistent-type-imports
+    SCHEDULED_CLORO?: Queue<import("./server/lib/cloro/scheduled").CloroJob>;
+
+    AGENT_TURN: DurableObjectNamespace<
+      // oxlint-disable-next-line typescript-eslint/consistent-type-imports
+      import("./server/features/agent/AgentTurn").AgentTurn
+    >;
 
     // Legacy transcripts can only be erased.
     SAM_CHAT: DurableObjectNamespace<
@@ -135,16 +143,20 @@ declare namespace Cloudflare {
     DATAFORSEO_API_KEY: string;
     // Alternative to DATAFORSEO_API_KEY: buy DataForSEO calls through treg.to.
     TREG_API_TOKEN?: string;
-    // Optional cloro.dev API key for Google organic SERP data. Hosted prod
-    // gates traffic via Flagship (`cloro-serp-traffic-percent`); self-hosted
-    // opts in with SERP_PROVIDER=cloro.
+    // Hosted production uses Flagship. Other deployments opt in separately.
     CLORO_API_KEY?: string;
-    // Optional SERP provider override outside hosted production ("dataforseo" | "cloro").
     SERP_PROVIDER?: "dataforseo" | "cloro";
+    AI_VISIBILITY_PROVIDER?: "dataforseo" | "cloro";
     LOCAL_RANK_WORKFLOW: Workflow<
       Parameters<
         // oxlint-disable-next-line typescript-eslint/consistent-type-imports -- preserve ambient Env augmentation
         import("./server").LocalRankWorkflow["run"]
+      >[0]["payload"]
+    >;
+    SEARCH_NOTIFICATIONS_WORKFLOW: Workflow<
+      Parameters<
+        // oxlint-disable-next-line typescript-eslint/consistent-type-imports -- preserve ambient Env augmentation
+        import("./server").SearchNotificationsWorkflow["run"]
       >[0]["payload"]
     >;
     WEEKLY_REPORT_WORKFLOW?: Workflow<
@@ -154,17 +166,10 @@ declare namespace Cloudflare {
       >[0]["payload"]
     >;
     AI_VISIBILITY_WORKFLOW: Workflow<
-      (
-        | { runId: string }
-        | { setupProjectId: string; runSeededTracking?: boolean }
-      ) & {
-        customer: {
-          organizationId: string;
-          userId: string;
-          userEmail: string;
-          projectId?: string;
-        };
-      }
+      Parameters<
+        // oxlint-disable-next-line typescript-eslint/consistent-type-imports -- preserve ambient Env augmentation
+        import("./server").AiVisibilityWorkflow["run"]
+      >[0]["payload"]
     >;
 
     // OpenRouter API key for website research and AI visibility.
@@ -173,6 +178,7 @@ declare namespace Cloudflare {
     OPENROUTER_BASE_URL?: string;
     // Optional OpenRouter model slug override (defaults in openrouter.ts).
     OPENROUTER_MODEL?: string;
+    AGENT_MODEL?: string;
   }
 }
 

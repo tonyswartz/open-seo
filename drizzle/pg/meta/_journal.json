@@ -477,6 +477,83 @@
       "when": 1797870173259,
       "tag": "0067_google_integration_health",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797870173260,
+      "tag": "0068_parched_agent_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797870173261,
+      "tag": "0069_long_lord_tyger",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1797870173262,
+      "tag": "0070_yielding_la_nuit",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797870173263,
+      "tag": "0071_classy_rumiko_fujikawa",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797870173264,
+      "tag": "0072_amused_enchantress",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797870173265,
+      "tag": "0073_sidebar_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797870173266,
+      "tag": "0074_calm_synch",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797920818546,
+      "tag": "0075_colorful_martin_li",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1797956694892,
+      "tag": "0076_overjoyed_firebrand",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798054197097,
+      "tag": "0077_nosy_pet_avengers",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798144162511,
+      "tag": "0078_futuristic_black_widow",
+      "breakpoints": true
     }
   ]
 }

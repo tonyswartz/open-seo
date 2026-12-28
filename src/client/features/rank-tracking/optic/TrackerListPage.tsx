@@ -1,3 +1,6 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
+import { Tool } from "@/client/navigation/items";
+import { ToolPageHead } from "@/client/navigation/ToolPageHead";
 import { rankSummariesQueryOptions } from "@/client/features/rank-tracking/queries";
 import { plural } from "./positions";
 import { useMemo, useState } from "react";
@@ -12,7 +15,6 @@ import {
 import {
   fmtInt,
   PageFrame,
-  PageHead,
   Panel,
   PanelHead,
   SectionMessage,
@@ -31,7 +33,7 @@ import {
   countActiveDomainListFilters,
   type DomainListFilters,
 } from "../RankTrackingFilters";
-import { Notice } from "./cells";
+import { Notice } from "@/client/components/optic";
 import { ScheduledChecksNotice } from "./notices";
 import { ArchiveDialog } from "./dialogs";
 import { ListFilters, TrackerGrid, type ConfigSummary } from "./TrackerGrid";
@@ -53,6 +55,7 @@ export function TrackerListPage({
   onSearchChange: (next: RankTrackingListSearch) => void;
   onAddDomain: () => void;
 }) {
+  const readOnly = useReadOnly();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [archiveTarget, setArchiveTarget] = useState<ConfigSummary | null>(
@@ -132,11 +135,11 @@ export function TrackerListPage({
   return (
     <PageFrame
       head={
-        <PageHead
-          title="Rank Tracking"
+        <ToolPageHead
+          tool={Tool.RankTracking}
           description="Where your site ranks on Google for the keywords you choose, checked on a schedule."
           actions={
-            isEmpty ? null : (
+            readOnly || isEmpty ? null : (
               <button
                 type="button"
                 className="o-btn o-btn-primary"
@@ -150,14 +153,18 @@ export function TrackerListPage({
         />
       }
     >
-      <ScheduledChecksNotice
-        hasScheduledCheck={all.some((summary) =>
-          isScheduledRankTrackingInterval(summary.scheduleInterval),
-        )}
-        queued={queued}
-      />
-      {creditSkips > 0 ? <CreditsSkipNotice count={creditSkips} /> : null}
-      {planSkips > 0 ? (
+      {!readOnly && (
+        <ScheduledChecksNotice
+          hasScheduledCheck={all.some((summary) =>
+            isScheduledRankTrackingInterval(summary.scheduleInterval),
+          )}
+          queued={queued}
+        />
+      )}
+      {!readOnly && creditSkips > 0 ? (
+        <CreditsSkipNotice count={creditSkips} />
+      ) : null}
+      {!readOnly && planSkips > 0 ? (
         <Notice
           tone="warn"
           icon={WarningIcon}
@@ -177,7 +184,13 @@ export function TrackerListPage({
       ) : null}
 
       {isEmpty ? (
-        <StartPanel onAddDomain={onAddDomain} />
+        readOnly ? (
+          <Panel>
+            <SectionMessage size="page" title="No tracked domains yet" />
+          </Panel>
+        ) : (
+          <StartPanel onAddDomain={onAddDomain} />
+        )
       ) : (
         <Panel className="rt-list" labelledBy="rt-list-title">
           <PanelHead
@@ -224,7 +237,7 @@ export function TrackerListPage({
               rows={[]}
               all={[]}
               onOpen={open}
-              onArchive={setArchiveTarget}
+              onArchive={readOnly ? undefined : setArchiveTarget}
             />
           ) : !summaries ? (
             <SectionMessage
@@ -267,7 +280,7 @@ export function TrackerListPage({
               rows={shown}
               all={all}
               onOpen={open}
-              onArchive={setArchiveTarget}
+              onArchive={readOnly ? undefined : setArchiveTarget}
             />
           )}
         </Panel>

@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useReadOnly } from "@/client/features/team/readOnly";
+import { useEffect, useMemo, useRef } from "react";
+import { useWidth } from "@/client/hooks/useWidth";
 import { Link } from "@tanstack/react-router";
 import {
   WarningIcon,
@@ -29,11 +31,8 @@ import {
   withoutGroup,
   type SavedKeywordsFilterValues,
 } from "./savedKeywordsFilterTypes";
-import { SAVED_KEYWORD_PAGE_SIZES } from "./savedKeywordsUtils";
+import { COMPACT_WIDTH, SAVED_KEYWORD_PAGE_SIZES } from "./savedKeywordsUtils";
 import type { SavedKeywordsExportFormat } from "./useSavedKeywordsExport";
-
-/** Below this panel width the table drops its hover actions. */
-const COMPACT_WIDTH = 640;
 
 type Props = {
   projectId: string;
@@ -73,17 +72,10 @@ type Props = {
 
 /** The saved keywords: tags, filters, the table, and its pages. */
 export function SavedKeywordsPanel(props: Props) {
+  const readOnly = useReadOnly();
+  const money = useMoney();
   const panelRef = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState(1200);
-  useLayoutEffect(() => {
-    const el = panelRef.current;
-    if (!el) return;
-    const resize = new ResizeObserver(([entry]) =>
-      setWidth(entry.contentRect.width),
-    );
-    resize.observe(el);
-    return () => resize.disconnect();
-  }, []);
+  const width = useWidth(panelRef);
 
   const { hasData, loadError, total, shown, rows } = props;
   const loading = !hasData && !loadError;
@@ -99,27 +91,33 @@ export function SavedKeywordsPanel(props: Props) {
           size="page"
           title="No saved keywords yet"
           actions={
-            <>
-              <Link
-                to="/p/$projectId/keywords"
-                params={{ projectId: props.projectId }}
-                className="o-btn o-btn-primary"
-              >
-                Open Keyword Research
-              </Link>
-              <button
-                type="button"
-                className="o-btn o-btn-secondary"
-                onClick={props.onImport}
-              >
-                <UploadSimpleIcon aria-hidden />
-                Import keywords
-              </button>
-            </>
+            !readOnly && (
+              <>
+                <Link
+                  to="/p/$projectId/keywords"
+                  params={{ projectId: props.projectId }}
+                  className="o-btn o-btn-primary"
+                >
+                  Open Keyword Research
+                </Link>
+                <button
+                  type="button"
+                  className="o-btn o-btn-secondary"
+                  onClick={props.onImport}
+                >
+                  <UploadSimpleIcon aria-hidden />
+                  Import keywords
+                </button>
+              </>
+            )
           }
         >
-          Save keywords from Keyword Research to tag them, compare their numbers
-          and export them here. Or import a list you already have.
+          {!readOnly && (
+            <>
+              Save keywords from Keyword Research to tag them, compare their
+              numbers and export them here. Or import a list you already have.
+            </>
+          )}
         </SectionMessage>
       </section>
     );
@@ -173,13 +171,14 @@ export function SavedKeywordsPanel(props: Props) {
           selectedIds={props.selectedTagIds}
           total={total}
           onChange={props.onTagsChange}
-          onManage={props.onManageTags}
+          onManage={readOnly ? undefined : props.onManageTags}
         />
       ) : null}
       {loading ? (
         <SavedKeywordsTable
+          money={money}
           loading={10}
-          projectId={props.projectId}
+          projectId={readOnly ? undefined : props.projectId}
           rows={[]}
           sort={props.sort}
           onSort={props.onSort}
@@ -214,7 +213,8 @@ export function SavedKeywordsPanel(props: Props) {
           ) : (
             <>
               <SavedKeywordsTable
-                projectId={props.projectId}
+                money={money}
+                projectId={readOnly ? undefined : props.projectId}
                 rows={rows}
                 sort={props.sort}
                 onSort={props.onSort}

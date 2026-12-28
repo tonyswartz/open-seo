@@ -121,19 +121,60 @@
 .o-area-backlinks .bl-updated {
   white-space: nowrap;
 }
-.o-area-backlinks .o-metric dt {
+.o-area-backlinks .bl-overview .o-ov-top {
+  container-type: inline-size;
+}
+.o-area-backlinks .bl-overview .o-metrics {
+  align-items: end;
+}
+.o-area-backlinks .bl-overview .o-metrics,
+.o-area-backlinks .bl-overview .bl-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 16px;
+}
+@container (max-width: 620px) {
+  .o-area-backlinks .bl-overview .o-metrics,
+  .o-area-backlinks .bl-overview .bl-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.o-area-backlinks .o-metric dt[title] {
   cursor: help;
 }
-.o-area-backlinks .bl-facts {
+.o-area-backlinks .bl-help-label {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 28px;
+  align-items: center;
+  gap: 4px;
+}
+.o-area-backlinks .bl-help-label button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -4px -5px;
+  border-radius: var(--o-r-xs);
+  color: var(--o-ink-3);
+  cursor: help;
+}
+.o-area-backlinks .bl-help-label button:hover,
+.o-area-backlinks .bl-help-label button:focus-visible {
+  color: var(--o-ink);
+}
+.o-area-backlinks .bl-help-label svg {
+  width: 14px;
+  height: 14px;
+}
+.o-area-backlinks .bl-facts {
+  row-gap: 6px;
   margin: 20px 0 0;
   padding-top: 14px;
   box-shadow: inset 0 1px 0 var(--o-line);
 }
 .o-area-backlinks .bl-facts > div {
   display: flex;
+  min-width: 0;
   align-items: baseline;
   gap: 8px;
 }
@@ -143,6 +184,7 @@
 }
 .o-area-backlinks .bl-facts dd {
   margin: 0;
+  white-space: nowrap;
   font-weight: 500;
 }
 .o-area-backlinks .bl-of {
@@ -306,6 +348,7 @@
 }
 .o-area-backlinks .bl-head-main {
   flex: 1;
+  flex-wrap: wrap;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -569,18 +612,34 @@
     --bl-site-min: 160px;
   }
 }
-@container (max-width: 640px) {
+@container (max-width: 900px) {
   .o-area-backlinks .bl-res-head {
-    flex-wrap: wrap;
-  }
-  .o-area-backlinks .bl-head-main {
     flex-wrap: wrap;
   }
   .o-area-backlinks .bl-head-sep {
     display: none;
   }
   .o-area-backlinks .bl-head-tools {
+    flex-wrap: wrap;
     width: 100%;
+  }
+}
+@container (max-width: 490px) {
+  .o-area-backlinks .bl-res-head {
+    gap: 8px;
+  }
+  .o-area-backlinks .bl-head-main,
+  .o-area-backlinks .bl-head-tools {
+    display: contents;
+  }
+  .o-area-backlinks .bl-head-main .o-seg {
+    width: 100%;
+  }
+  .o-area-backlinks .bl-head-tools .o-seg {
+    flex: 1;
+  }
+  .o-area-backlinks .bl-head-tools .o-btn {
+    margin-left: auto;
   }
 }
 @media (max-width: 860px) {
@@ -597,10 +656,6 @@
     display: inline;
     margin-left: 8px;
   }
-  .o-area-backlinks .bl-facts {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
   .o-area-backlinks .bl-updated {
     display: none;
   }
@@ -614,6 +669,11 @@
 @media (pointer: coarse) {
   .o-area-backlinks .bl-q-input {
     font-size: 16px;
+  }
+  .o-area-backlinks .bl-help-label button {
+    width: 44px;
+    height: 44px;
+    margin: -14px -15px;
   }
 }
 .o-area-backlinks .bl-scope-note:not(:has(.o-btn, .bl-note-action)) {

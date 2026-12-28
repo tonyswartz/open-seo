@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDataforseoAnswer } from "./dataforseoEvidence";
+import { parseDataforseoAnswer } from "./aiEvidence";
 
 describe("DataForSEO answer evidence", () => {
   it("keeps safe cited pages without tracking parameters and drops citation pills from prose", () => {
@@ -31,6 +31,22 @@ describe("DataForSEO answer evidence", () => {
       ],
       collectedAt: "2026-09-30T18:41:09.000Z",
     });
+  });
+
+  it("reads a name Google writes and then links again as one name", () => {
+    const result = parseDataforseoAnswer(
+      {
+        items: [
+          {
+            type: "ai_overview",
+            markdown:
+              "Een bedrijf zoals **Tegen Inbraak[Tegen Inbraak](https://tegeninbraak.nl/pkvw/)**.",
+          },
+        ],
+      },
+      "google_ai_overview",
+    );
+    expect(result?.answerText).toBe("Een bedrijf zoals Tegen Inbraak.");
   });
 
   it("removes NUL characters, which Postgres text columns reject", () => {

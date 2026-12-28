@@ -37,9 +37,11 @@ export function ResultsBody({
   status,
   filtered,
   spamHidden,
+  spamText = `Links with a spam score of ${DEFAULT_BACKLINKS_SPAM_THRESHOLD} or more are hidden.`,
   onShowSpam,
   noun,
   isEmpty,
+  hasMore = false,
   onClearFilters,
   children,
 }: {
@@ -48,9 +50,12 @@ export function ResultsBody({
   filtered: boolean;
   /** Links only: likely spam is hidden, so an empty list may not be the whole story. */
   spamHidden: boolean;
+  /** What counts as likely spam, for the message when it hides every row. */
+  spamText?: string;
   onShowSpam: () => void;
   noun: { one: string; many: string };
   isEmpty: boolean;
+  hasMore?: boolean;
   onClearFilters: () => void;
   children: ReactNode;
 }) {
@@ -106,11 +111,16 @@ export function ResultsBody({
     );
   }
   if (isEmpty && !status.errorMessage) {
+    const rows = hasMore ? `loaded ${noun.many}` : noun.many;
     return filtered ? (
       <Message
         icon={MagnifyingGlassMinusIcon}
-        title={`No ${noun.many} match these filters`}
-        text="Try a wider range or fewer words."
+        title={`No ${rows} match these filters`}
+        text={
+          hasMore
+            ? "Load more results or adjust your filters."
+            : "Try a wider range or fewer words."
+        }
         actions={
           <>
             <button
@@ -133,8 +143,12 @@ export function ResultsBody({
     ) : spamHidden ? (
       <Message
         icon={MagnifyingGlassMinusIcon}
-        title={`No ${noun.many} without likely spam`}
-        text={`Links with a spam score of ${DEFAULT_BACKLINKS_SPAM_THRESHOLD} or more are hidden.`}
+        title={`No ${rows} without likely spam`}
+        text={
+          hasMore
+            ? `${spamText} Load more results or show likely spam.`
+            : spamText
+        }
         actions={
           <button
             type="button"
@@ -232,12 +246,9 @@ export function ResultsFooter({
   const { page, pageSize, totalCount, hasMore } = pagination;
   const start = (page - 1) * pageSize + 1;
   const end = start + shown - 1;
-  const pageCount =
-    totalCount != null
-      ? Math.max(1, Math.ceil(totalCount / pageSize))
-      : hasMore
-        ? page + 1
-        : page;
+  const rawPageCount =
+    totalCount != null ? Math.max(1, Math.ceil(totalCount / pageSize)) : null;
+  const pageCount = hasMore ? Math.max(page + 1, rawPageCount ?? 0) : page;
   const showSizes =
     (totalCount ?? (hasMore ? Infinity : shown)) > BACKLINKS_PAGE_SIZES[0];
 

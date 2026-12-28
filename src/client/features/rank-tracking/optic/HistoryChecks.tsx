@@ -54,7 +54,7 @@ function exportRow(row: HistoryRow): CsvValue[] {
     formatExportTimestamp(row.checkedAt),
     deviceLabel(row.device),
     row.position ?? "",
-    csvChange(row.position, row.previousPosition),
+    csvChange(row),
   ];
 }
 
@@ -69,12 +69,10 @@ function slugify(value: string) {
 export function CheckList({
   rows: historyRows,
   devices,
-  depth,
   keyword,
 }: {
   rows: HistoryRow[];
   devices: Device[];
-  depth: number;
   keyword: string;
 }) {
   // One line per check, with each device side by side.
@@ -164,12 +162,7 @@ export function CheckList({
                         {!r ? (
                           <span className="o-nil">–</span>
                         ) : r.position === null ? (
-                          <span
-                            className="rt-pos-note"
-                            title="Not ranking, or incomplete results"
-                          >
-                            Not in top {depth}
-                          </span>
+                          <span className="rt-pos-note">Not found</span>
                         ) : (
                           r.position
                         )}

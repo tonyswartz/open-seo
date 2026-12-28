@@ -1,3 +1,6 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
+import { Tool } from "@/client/navigation/items";
+import { ToolPageHead } from "@/client/navigation/ToolPageHead";
 import {
   createFileRoute,
   stripSearchParams,
@@ -11,11 +14,7 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import {
-  PageFrame,
-  PageHead,
-  usePageShortcuts,
-} from "@/client/components/optic";
+import { PageFrame, usePageShortcuts } from "@/client/components/optic";
 import { ImportKeywordsDialog } from "@/client/features/saved-keywords/ImportKeywordsDialog";
 import { SavedKeywordsDock } from "@/client/features/saved-keywords/SavedKeywordsBulkActionBar";
 import { SavedKeywordsBulkTagsModal } from "@/client/features/saved-keywords/SavedKeywordsBulkTagsModal";
@@ -93,6 +92,7 @@ export const Route = createFileRoute("/_app/p/$projectId/saved")({
 type OpenDialog = "import" | "tag" | "delete" | "manage" | null;
 
 function SavedKeywordsPage() {
+  const readOnly = useReadOnly();
   const { projectId } = Route.useParams();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -287,13 +287,17 @@ function SavedKeywordsPage() {
     <div className="o-area-saved-keywords o-sk-page">
       <PageFrame
         head={
-          <PageHead
-            title="Saved Keywords"
-            description="Keywords you saved from research or imported. Tag them into lists, then export the ones you’ll work on."
+          <ToolPageHead
+            tool={Tool.Keywords}
+            description={
+              readOnly
+                ? "Browse and export this project’s saved keywords."
+                : "Keywords you saved from research or imported. Tag them into lists, then export the ones you’ll work on."
+            }
             actions={
               // Shown while the count loads, so phones don't push the panel
               // down when it arrives; an empty project has its own actions.
-              total !== 0 && !totalFailed ? (
+              !readOnly && total !== 0 && !totalFailed ? (
                 <SavedKeywordsHeadActions
                   total={total}
                   refreshing={refreshMetricsMutation.isPending}

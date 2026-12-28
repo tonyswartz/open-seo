@@ -974,6 +974,22 @@ function validateSurvey(input: ProvideLeadFeedbackInput): {
   return { surveyAnswer };
 }
 
+function parseLeadFeedbackState(rows: unknown[]) {
+  if (rows.length === 0) {
+    return {
+      found: false,
+      charged: false,
+      submitted: null as boolean | null,
+    };
+  }
+  const lead = leadFeedbackStateRowSchema.parse(rows[0]).localServicesLead;
+  return {
+    found: true,
+    charged: lead.leadCharged ?? false,
+    submitted: lead.leadFeedbackSubmitted ?? false,
+  };
+}
+
 async function fetchLeadFeedbackState(
   client: ReturnType<typeof createGoogleAdsClient>,
   connection: { customerId: string; loginCustomerId: string | null },
@@ -992,24 +1008,8 @@ async function fetchLeadFeedbackState(
      FROM local_services_lead
      WHERE local_services_lead.id = ${leadId}`;
 
-  const parse = (rows: unknown[]) => {
-    if (rows.length === 0) {
-      return {
-        found: false,
-        charged: false,
-        submitted: null as boolean | null,
-      };
-    }
-    const lead = leadFeedbackStateRowSchema.parse(rows[0]).localServicesLead;
-    return {
-      found: true,
-      charged: lead.leadCharged ?? false,
-      submitted: lead.leadFeedbackSubmitted ?? false,
-    };
-  };
-
   try {
-    return parse(
+    return parseLeadFeedbackState(
       await client.search(connection.customerId, withSubmitted, options),
     );
   } catch (error) {
@@ -1020,7 +1020,7 @@ async function fetchLeadFeedbackState(
       leadId,
       ...errorLogDetails(error),
     });
-    const fallback = parse(
+    const fallback = parseLeadFeedbackState(
       await client.search(connection.customerId, withoutSubmitted, options),
     );
     return { ...fallback, submitted: null };

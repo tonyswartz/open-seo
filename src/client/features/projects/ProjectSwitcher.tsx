@@ -1,3 +1,4 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
 import * as React from "react";
 import { projectsQueryOptions } from "@/client/features/projects/projectQueries";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -66,6 +67,7 @@ export function ProjectSwitcher({
 }) {
   const router = useRouter();
   const [creating, setCreating] = React.useState(false);
+  const readOnly = useReadOnly();
   const canCreateProject = useOrgPermission({ project: ["create"] });
   const canManageProjects = !useIsLimitedToPickedProjects();
   const [open, setOpen] = React.useState(false);
@@ -98,6 +100,10 @@ export function ProjectSwitcher({
     onCloseDrawer?.();
     if (project.id === activeProjectId) return;
     setLastProjectId(project.id);
+    if (router.state.location.pathname === "/agent") {
+      void router.navigate({ to: "/agent", search: { project: project.id } });
+      return;
+    }
     // Keep the current section when it exists in the new project. Detail
     // routes refer to entities in the old project and fall back to the section.
     const stayable = findLast(
@@ -181,7 +187,8 @@ export function ProjectSwitcher({
               </ComboboxItem>
             )}
           </ComboboxList>
-          {activeProject || canCreateProject || canManageProjects ? (
+          {!readOnly &&
+          (activeProject || canCreateProject || canManageProjects) ? (
             <>
               <ComboboxSeparator className="mx-0 my-0" />
               <div className="grid gap-0.5 p-1">

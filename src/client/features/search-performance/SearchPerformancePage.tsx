@@ -1,3 +1,4 @@
+import { useReadOnly } from "@/client/features/team/readOnly";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -27,7 +28,7 @@ import { formatPeriod } from "./chartMath";
 import { Results } from "./Results";
 import { filterCount, RANGE_LABELS, ScopeBar } from "./ScopeBar";
 import {
-  buildFilterInput,
+  useReportFilters,
   useSearchPerformanceQueries,
   type DetailSelection,
 } from "./searchPerformanceQueries";
@@ -54,6 +55,8 @@ function PropertyLink({
   property: string;
   title: string | null;
 }) {
+  if (useReadOnly())
+    return <span className="sp-property-name">{propertyLabel(property)}</span>;
   return (
     <Link
       className="o-btn o-btn-quiet o-sm sp-property"
@@ -93,36 +96,8 @@ export function SearchPerformancePage({
     : "pages";
   const page = search.page ?? 1;
   const pageSize = search.size ?? SEARCH_PERFORMANCE_DEFAULT_PAGE_SIZE;
-  const { range, device, country, brand } = search;
-  const { pageText, pageMatch, queryText, queryMatch } = search;
   const { minPos, maxPos } = search;
-  const filterInput = useMemo(
-    () =>
-      buildFilterInput({
-        type,
-        scope,
-        range,
-        device,
-        country,
-        brand,
-        pageText,
-        pageMatch,
-        queryText,
-        queryMatch,
-      }),
-    [
-      type,
-      scope,
-      range,
-      device,
-      country,
-      brand,
-      pageText,
-      pageMatch,
-      queryText,
-      queryMatch,
-    ],
-  );
+  const filterInput = useReportFilters(search);
   const positionRange = useMemo(
     () =>
       resolveOpportunityPositionRange({
@@ -245,8 +220,8 @@ export function SearchPerformancePage({
       <PageFrame
         head={
           <PageHead
-            title="GSC Insights"
-            description="How people find this site on Google: clicks, impressions and rankings from Search Console."
+            title="Search Console"
+            description="See which searches bring people to your site and where your pages rank on Google."
             actions={
               property ? (
                 <PropertyLink
@@ -271,6 +246,8 @@ export function SearchPerformancePage({
         dock={
           tab === "striking" && opportunities.length > 0 ? (
             <OpportunityDock
+              filters={filterInput}
+              range={connected?.range}
               projectId={projectId}
               opportunities={opportunities}
               picked={picked}
@@ -326,6 +303,7 @@ export function SearchPerformancePage({
                     : () =>
                         onSearchChange({
                           range: "last_3_months",
+                          through: undefined,
                           page: undefined,
                         })
                 }
@@ -401,7 +379,11 @@ export function SearchPerformancePage({
         filterInput={filterInput}
         hasQueries={hasQueries}
         showPosition={showPosition}
-        periodLabel={`Last ${RANGE_LABELS[search.range ?? "last_28_days"]}`}
+        periodLabel={
+          filterInput.through
+            ? `7 days ending ${filterInput.through}`
+            : `Last ${RANGE_LABELS[search.range ?? "last_28_days"]}`
+        }
         onClose={() => setDetail(null)}
       />
     </div>

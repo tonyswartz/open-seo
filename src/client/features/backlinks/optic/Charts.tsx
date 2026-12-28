@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { cssVars, fmtCompact, fmtInt } from "@/client/components/optic";
+import { cssVars, fmtCompact, fmtInt, Seg } from "@/client/components/optic";
 import type { BacklinksOverviewData } from "../backlinksPageTypes";
 
 const monthShort = new Intl.DateTimeFormat("en-US", { month: "short" });
@@ -18,7 +18,7 @@ export const monthOf = (value: string) => monthShort.format(toDate(value));
 export const monthYearOf = (value: string) => monthLong.format(toDate(value));
 
 /** "Apr – Nov 2026" */
-export function monthRange(dates: string[]) {
+function monthRange(dates: string[]) {
   const first = dates[0];
   const last = dates.at(-1);
   if (!first || !last) return null;
@@ -103,16 +103,53 @@ function keyStep(
   place(Math.max(0, Math.min(count - 1, next)));
 }
 
-export type GrowthMetric = "referringDomains" | "backlinks" | "rank";
+type GrowthMetric = "referringDomains" | "backlinks" | "rank";
 
-const GROWTH_UNIT: Record<GrowthMetric, string> = {
-  referringDomains: "referring domains",
-  backlinks: "backlinks",
-  rank: "of 100",
-};
+export function GrowthPanel({
+  trends,
+  linkLabel = "Backlinks",
+}: {
+  trends: BacklinksOverviewData["trends"];
+  linkLabel?: "Backlinks" | "Linking pages";
+}) {
+  const [selected, setSelected] = useState<GrowthMetric>("referringDomains");
+  const labels = {
+    referringDomains: "Referring domains",
+    backlinks: linkLabel,
+    rank: "Authority",
+  };
+  const options = (["referringDomains", "backlinks", "rank"] as const)
+    .filter((key) => trends.some((row) => row[key] != null))
+    .map((value) => ({ value, label: labels[value] }));
+  const metric =
+    options.find((option) => option.value === selected)?.value ??
+    options[0]?.value ??
+    selected;
+  const available = trends.filter((row) => row[metric] != null);
+  const range = monthRange(available.map((row) => row.date));
+  return (
+    <div className="o-trend-wrap">
+      <div className="o-sub-head">
+        <h3 className="o-sub-title">
+          Growth{range ? <span className="o-hint">{range}</span> : null}
+        </h3>
+        {options.length > 1 ? (
+          <Seg
+            size="sm"
+            label="Growth of"
+            value={metric}
+            onChange={setSelected}
+            options={options}
+          />
+        ) : null}
+      </div>
+      <GrowthChart trends={available} metric={metric} label={labels[metric]} />
+    </div>
+  );
+}
 
 /** A total at the end of each month, as bars with the value over each. */
-export function GrowthChart({
+function GrowthChart({
   trends,
   metric,
   label,
@@ -148,7 +185,7 @@ export function GrowthChart({
       data-metric={metric}
       tabIndex={0}
       role="img"
-      aria-label={`${label}, ${monthYearOf(points[0].date)} to ${last ? monthYearOf(last.date) : ""}. Now ${fmtInt(last?.value)}.`}
+      aria-label={`${label} at the end of each month, ${monthYearOf(points[0].date)} to ${last ? monthYearOf(last.date) : ""}. Now ${fmtInt(last?.value)}.`}
       onKeyDown={(event) => keyStep(event, active, points.length, place)}
       onBlur={clear}
       onMouseLeave={clear}
@@ -184,7 +221,9 @@ export function GrowthChart({
             <span className="o-t-m">End of {monthYearOf(point.date)}</span>
             <span className="o-t-v">
               {fmtInt(point.value)}
-              <small>{GROWTH_UNIT[metric]}</small>
+              <small>
+                {metric === "rank" ? "of 100" : label.toLowerCase()}
+              </small>
             </span>
             <span className="o-t-d">
               {change == null
@@ -204,15 +243,16 @@ export type ChangeGrain = "links" | "domains";
 
 /**
  * Won and lost each month on one shared scale: won above the line, lost
- * below it. The line sits where the two largest months meet, so no space is
- * spent on a side that never gets tall.
+ * below it. Leave room on both sides of the line, even in one-sided months.
  */
 export function NewLostChart({
   rows,
   grain,
+  linkUnit,
 }: {
   rows: BacklinksOverviewData["newLostTrends"];
   grain: ChangeGrain;
+  linkUnit: "links" | "pages";
 }) {
   const plotRef = useRef<HTMLDivElement>(null);
   const { active, at, place, clear } = useTip(plotRef);
@@ -233,10 +273,13 @@ export function NewLostChart({
   }
   const maxWon = Math.max(0, ...points.map((p) => p.won));
   const maxLost = Math.max(0, ...points.map((p) => p.lost));
-  const total = Math.max(1, maxWon + maxLost);
-  // Keep a sliver on each side, so a side with no bars still reads as zero.
-  const wonShare = Math.min(0.9, Math.max(0.1, maxWon / total));
-  const noun = grain === "links" ? "links" : "domains";
+  // Reserve at least 10% of the plot on each side. Pad the smaller range
+  // to 1/9 of the larger so the bars and the baseline use the same scale.
+  const minRange = Math.max(1, maxWon, maxLost) / 9;
+  const wonRange = Math.max(maxWon, minRange);
+  const lostRange = Math.max(maxLost, minRange);
+  const wonShare = wonRange / (wonRange + lostRange);
+  const noun = grain === "links" ? linkUnit : "domains";
   const point = active >= 0 ? points[active] : undefined;
 
   return (
@@ -261,16 +304,14 @@ export function NewLostChart({
               <i
                 data-bar
                 className="bl-won"
-                style={{ height: `${(p.won / total / wonShare) * 100}%` }}
+                style={{ height: `${(p.won / wonRange) * 100}%` }}
               />
             </span>
             <span className="bl-nl-down">
               <i
                 data-bar
                 className="bl-lost"
-                style={{
-                  height: `${(p.lost / total / (1 - wonShare)) * 100}%`,
-                }}
+                style={{ height: `${(p.lost / lostRange) * 100}%` }}
               />
             </span>
           </div>

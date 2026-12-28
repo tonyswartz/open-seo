@@ -299,6 +299,7 @@ describe("handleStripeProjectsRequest", () => {
       } = await response.json();
       return json;
     };
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- existing nested helper
     const keyIds = async () =>
       new Set(
         (await client.execute("SELECT id FROM apikey")).rows.map(
@@ -384,17 +385,21 @@ describe("handleStripeProjectsRequest", () => {
     }
   });
 
-  it("stops honouring the bearer once the user leaves the organization", async () => {
-    const { access_token: bearer } = await accessToken();
-    mocks.getMembership.mockResolvedValue(null);
+  it.each([null, { role: "viewer" }])(
+    "rejects a grant without full access (%j)",
+    async (membership) => {
+      const { access_token: bearer } = await accessToken();
+      mocks.getMembership.mockResolvedValue(membership);
 
-    const response = await call("provisioning/deep_links", {
-      bearer,
-      body: JSON.stringify({ purpose: "dashboard" }),
-    });
+      const response = await call("provisioning/resources", {
+        bearer,
+        body: JSON.stringify({ service_id: "api" }),
+      });
 
-    expect(response.status).toBe(401);
-  });
+      expect(response.status).toBe(401);
+      expect(mocks.createApiKey).not.toHaveBeenCalled();
+    },
+  );
 
   it("mints dashboard links only for in-app paths", async () => {
     const { access_token: bearer } = await accessToken();
