@@ -226,11 +226,17 @@ async function runQueued(validateSerps = true) {
 }
 
 function validatedDefaults() {
-  // Each post hands back one new task id, so a reposted pair gets a new crawl.
+  // Each post hands back one new task id, so a reposted pair gets a new crawl,
+  // and nothing else the run knew about the pair.
   let nextTask = 0;
   mocks.rankCheckTaskPost.mockImplementation(
     async ({ tasks }: { tasks: Array<Record<string, unknown>> }) =>
-      tasks.map((task) => ({ ...task, taskId: `task_${++nextTask}` })),
+      tasks.map(({ keywordId, keyword, device }) => ({
+        keywordId,
+        keyword,
+        device,
+        taskId: `task_${++nextTask}`,
+      })),
   );
   mocks.getSnapshotsForRun.mockResolvedValue([]);
   mocks.getRecentSnapshotsForConfig.mockResolvedValue([]);
@@ -333,26 +339,6 @@ describe("validated queued rank checks", () => {
     });
   });
 
-  it("holds a different page ranking below the pair's usual one", async () => {
-    mocks.getRecentSnapshotsForConfig.mockResolvedValue([
-      {
-        trackingKeywordId: "kw_0",
-        device: "mobile",
-        position: 1,
-        url: "https://www.example.com/",
-      },
-    ]);
-    vi.mocked(fetchRankCheckTaskResult).mockResolvedValue(
-      completedAt(2, "https://www.example.com/small-business-lawyer"),
-    );
-
-    const stats = await runQueued();
-
-    expect(mocks.rankCheckTaskPost).toHaveBeenCalledTimes(6);
-    expect(mocks.insertSnapshots).not.toHaveBeenCalled();
-    expect(stats).toMatchObject({ historySuspect: 6, withheld: 1 });
-  });
-
   it("stores a listing with no page below the pair's best position", async () => {
     mocks.getRecentSnapshotsForConfig.mockResolvedValue([
       historyRow(1, "https://www.example.com/"),
@@ -380,8 +366,7 @@ describe("validated queued rank checks", () => {
 
     const stats = await runQueued();
 
-    expect(mocks.insertSnapshots).not.toHaveBeenCalled();
-    expect(stats).toMatchObject({ withheld: 1 });
+    expect(stats).toMatchObject({ historySuspect: 4 });
   });
 
   it("takes the pair's usual page from an older row when its newest best has none", async () => {
@@ -395,8 +380,7 @@ describe("validated queued rank checks", () => {
 
     const stats = await runQueued();
 
-    expect(mocks.insertSnapshots).not.toHaveBeenCalled();
-    expect(stats).toMatchObject({ withheld: 1 });
+    expect(stats).toMatchObject({ historySuspect: 4 });
   });
 
   // The target never ranks here, so only the page's composition can tell a
@@ -626,6 +610,84 @@ describe("validated queued rank checks", () => {
 
     expect(fetchRankCheckTaskHtml).not.toHaveBeenCalled();
     expect(mocks.insertSnapshots).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("validated queued rank checks: a fall below the pair's history", () => {
+  const usual = "https://www.example.com/expungements";
+  const home = "https://www.example.com/";
+  const sites = ["a.com", "b.com", "c.com"];
+  const readAs = (...readings: ReturnType<typeof completedAt>[]) => {
+    const last = readings[readings.length - 1];
+    for (const reading of readings.slice(0, -1))
+      vi.mocked(fetchRankCheckTaskResult).mockResolvedValueOnce(reading);
+    vi.mocked(fetchRankCheckTaskResult).mockResolvedValue(last);
+  };
+
+  beforeEach(() => {
+    validatedDefaults();
+    mocks.getRecentSnapshotsForConfig.mockResolvedValue([
+      historyRow(1, usual, sites),
+      historyRow(1, usual, sites),
+    ]);
+  });
+
+  // The fourth crawl ends the first pass, so the fifth is the first one far
+  // enough from the others to confirm them.
+  it.each([
+    ["another page", completedAt(6, home), completedAt(7, home)],
+    ["the usual page", completedAt(15, usual), completedAt(15, usual)],
+  ])(
+    "stores %s ranking lower once the late pass agrees with every crawl",
+    async (_label, first, later) => {
+      readAs(first, later);
+
+      const stats = await runQueued();
+
+      expect(mocks.rankCheckTaskPost).toHaveBeenCalledTimes(5);
+      expect(mocks.insertSnapshots).toHaveBeenCalledExactlyOnceWith([
+        expect.objectContaining({
+          position: later.result.position,
+          url: later.result.url,
+        }),
+      ]);
+      expect(stats).toMatchObject({ historySuspect: 4, withheld: 0 });
+    },
+  );
+
+  const lower = completedAt(7, home);
+
+  // The first crawl arrives too late to repost, so the late pass starts with
+  // one earlier reading to agree with.
+  it("needs two earlier crawls before it believes a lower reading", async () => {
+    const pending = { status: "pending" as const };
+    for (let round = 0; round < 6; round++)
+      vi.mocked(fetchRankCheckTaskResult).mockResolvedValueOnce(pending);
+    readAs(lower);
+
+    await runQueued();
+
+    expect(mocks.rankCheckTaskPost).toHaveBeenCalledTimes(3);
+    expect(mocks.insertSnapshots).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["one crawl missed the site", [lower, completedAt(null), lower]],
+    ["one crawl read another position", [completedAt(3, home), lower]],
+    ["one crawl read another page", [completedAt(7, `${home}dui`), lower]],
+    ["no crawl found the site", [completedAt(null)]],
+    [
+      "its page is not the keyword's",
+      [completedAt(7, home, ["x.com", "y.com", "z.com"])],
+    ],
+  ])("holds a lower reading when %s", async (_label, readings) => {
+    readAs(...readings);
+
+    const stats = await runQueued();
+
+    expect(mocks.rankCheckTaskPost).toHaveBeenCalledTimes(6);
+    expect(mocks.insertSnapshots).not.toHaveBeenCalled();
+    expect(stats).toMatchObject({ historySuspect: 6, withheld: 1 });
   });
 });
 

@@ -16,12 +16,13 @@ import type {
 // body there, so it reads only its arguments.
 
 /** A reading a validated run rejected, which a later crawl can confirm. */
-type OffReading = { position: number; url: string | null };
+type OffReading = { position: number | null; url: string | null };
 
 /** A queued task with the number of crawls spent on its keyword/device pair. */
 export type QueuedTask = PostedRankCheckTask & {
   attempt: number;
-  lastOff?: OffReading;
+  /** What the pair's earlier crawls of this run read, oldest first. */
+  offReadings?: OffReading[];
 };
 
 export const pairKey = (task: RankCheckTaskInput) =>
@@ -51,6 +52,12 @@ const HISTORY_RANKED_CEILING = 20;
 const USUAL_PAGE_SPREAD = 2;
 // Two crawls agree on one page within this many positions.
 const AGREEMENT_SPREAD = 2;
+// Fork: a pair can really fall, or swap its ranking page for a lower one, and
+// would then be held on every run. So a fall is believed once a crawl of the
+// late pass agrees with every earlier crawl of the run, and there are at least
+// this many of those. First-pass crawls alone are not enough: minutes apart,
+// they mostly get the same page, bad or not.
+const FALL_AGREEING_CRAWLS = 2;
 
 // The third check: the page's composition against the pair's usual sites
 // (Nozzle's "usual sites", Advanced Web Ranking's SERP similarity). It is the
@@ -192,7 +199,9 @@ function samePage(a: string, b: string): boolean {
 }
 
 function agrees(earlier: OffReading | undefined, result: RankCheckResult) {
-  if (!earlier || result.position === null) return false;
+  if (!earlier || earlier.position === null || result.position === null) {
+    return false;
+  }
   if (Math.abs(earlier.position - result.position) > AGREEMENT_SPREAD) {
     return false;
   }
@@ -205,12 +214,20 @@ function agrees(earlier: OffReading | undefined, result: RankCheckResult) {
 function offPosition(
   result: RankCheckResult,
   baseline: PairBaseline,
-  lastOff: OffReading | undefined,
+  earlier: OffReading[],
+  latePass: boolean,
 ): boolean {
   const typical = baseline.typicalPosition;
   if (typical === null) return false;
   const ranked = typical <= HISTORY_RANKED_CEILING;
   if (result.position === null) return ranked;
+  if (
+    latePass &&
+    earlier.length >= FALL_AGREEING_CRAWLS &&
+    earlier.every((reading) => agrees(reading, result))
+  ) {
+    return false;
+  }
   if (ranked && result.position > typical + HISTORY_DROP_TOLERANCE) return true;
   // Fork: a Google goto link that would not resolve leaves no page to compare.
   const otherPage =
@@ -220,7 +237,10 @@ function offPosition(
   if (result.position > typical) return ranked && otherPage;
   const surprising =
     otherPage || result.position < typical - HISTORY_DROP_TOLERANCE;
-  return surprising && !agrees(lastOff, result);
+  const lastRanked = earlier
+    .filter((reading) => reading.position !== null)
+    .at(-1);
+  return surprising && !agrees(lastRanked, result);
 }
 
 function offComposition(
@@ -238,10 +258,11 @@ function offComposition(
 function offHistory(
   result: RankCheckResult,
   baseline: PairBaseline | undefined,
-  lastOff: OffReading | undefined,
+  earlier: OffReading[],
+  latePass: boolean,
 ): "position" | "composition" | null {
   if (!baseline) return null;
-  if (offPosition(result, baseline, lastOff)) return "position";
+  if (offPosition(result, baseline, earlier, latePass)) return "position";
   // Fork: a reading at the pair's usual position is no false drop, and usual
   // sites learned from altered pages would otherwise reject the real page.
   const typical = baseline.typicalPosition;
@@ -286,6 +307,7 @@ export async function validateCollected(
   ctx: CheckContext,
   items: Array<{ task: QueuedTask; result: RankCheckResult }>,
   baselines: Map<string, PairBaseline>,
+  latePass: boolean,
 ) {
   const completed: RankCheckResultWithDevice[] = [];
   const dropped: QueuedTask[] = [];
@@ -311,21 +333,20 @@ export async function validateCollected(
       const baseline = baselines.get(pairKey(task));
       const failedCheck =
         outcome === "localized"
-          ? offHistory(result, baseline, task.lastOff)
+          ? offHistory(result, baseline, task.offReadings ?? [], latePass)
           : null;
       if (failedCheck !== null) {
         historySuspect++;
         console.warn(
           `[rank-check] ${ctx.runId} task ${task.taskId} reading is off the pair's recent history (${failedCheck}, attempt ${task.attempt}) keyword="${task.keyword}" device=${task.device} position=${result.position} url=${result.url} ${comparedWith(failedCheck, result, baseline)}`,
         );
-        dropped.push(
-          result.position === null
-            ? task
-            : {
-                ...task,
-                lastOff: { position: result.position, url: result.url },
-              },
-        );
+        dropped.push({
+          ...task,
+          offReadings: [
+            ...(task.offReadings ?? []),
+            { position: result.position, url: result.url },
+          ],
+        });
         return;
       }
       if (outcome === "unread") {
