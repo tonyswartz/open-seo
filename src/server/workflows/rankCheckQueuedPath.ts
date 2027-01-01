@@ -128,6 +128,7 @@ async function collectQueuedRound(
   ctx: CheckContext,
   tasks: QueuedTask[],
   saveNotFound: boolean,
+  latePass: boolean,
 ): Promise<CollectRoundOutcome> {
   const completed: RankCheckResultWithDevice[] = [];
   const stillPending: QueuedTask[] = [];
@@ -183,7 +184,12 @@ async function collectQueuedRound(
     });
 
     if (toValidate.length > 0) {
-      const checked = await validateCollected(ctx, toValidate, baselines);
+      const checked = await validateCollected(
+        ctx,
+        toValidate,
+        baselines,
+        latePass,
+      );
       completed.push(...checked.completed);
       dropped.push(...checked.dropped);
       stillPending.push(...checked.unread);
@@ -378,7 +384,7 @@ export async function runQueuedCheck(
           return {
             ...task,
             attempt: (previous?.attempt ?? 1) + 1,
-            lastOff: previous?.lastOff,
+            offReadings: previous?.offReadings,
           };
         }),
       );
@@ -396,8 +402,9 @@ export async function runQueuedCheck(
     intervals: readonly WorkflowSleepDuration[];
     lastRepostRound: number;
     crawlCap: number;
+    late: boolean;
   }) => {
-    const { prefix, intervals, lastRepostRound, crawlCap } = pass;
+    const { prefix, intervals, lastRepostRound, crawlCap, late } = pass;
     for (
       let round = 0;
       round < intervals.length && pending.length > 0;
@@ -420,7 +427,7 @@ export async function runQueuedCheck(
           step,
           `${prefix}collect-${round}`,
           COLLECT_STEP_CONFIG,
-          () => collectQueuedRound(ctx, batch, saveNotFound),
+          () => collectQueuedRound(ctx, batch, saveNotFound, late),
         );
       } catch (error) {
         console.warn(
@@ -458,6 +465,7 @@ export async function runQueuedCheck(
       : QUEUED_POLL_INTERVALS,
     lastRepostRound: LAST_REPOST_ROUND,
     crawlCap: VALIDATED_FIRST_PASS_CRAWLS,
+    late: false,
   });
 
   // A task still queued when the first pass ends is paid for, so the late
@@ -470,6 +478,7 @@ export async function runQueuedCheck(
       intervals: LATE_POLL_INTERVALS,
       lastRepostRound: LATE_LAST_REPOST_ROUND,
       crawlCap: VALIDATED_CRAWLS_PER_PAIR,
+      late: true,
     });
   }
 
